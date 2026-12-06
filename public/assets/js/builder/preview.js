@@ -14,6 +14,7 @@ import { layoutPageHtml, prepareLayout, emptySlots } from './layout-render.js';
 import { esc, safeUrl } from '../lib/dom.js';
 import { dateUpper, dateLong, dateShort, monthName } from './format.js';
 import { completeTheme, themeMetrics, themeStyle, themeClasses, label } from './theme.js';
+import { arrangePage } from './tole-arrange.js';
 
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
@@ -476,7 +477,7 @@ function contactPage(ctx) {
  * state = { data, meta, images, theme?, logoUrl? }
  * Returns one HTML string per A4 page.
  */
-export function buildPages(state, { editing = false } = {}) {
+export function buildPages(state, { editing = false, arranging = false } = {}) {
     if (state.design?.kind === 'layout' && state.design.layout && state.data?.layout) {
         return layoutPages(state, { editing });
     }
@@ -504,7 +505,8 @@ export function buildPages(state, { editing = false } = {}) {
         }));
     });
     pages.push(...shootPages(ctx), ...breakdownPages(ctx), contactPage(ctx));
-    return pages.map((html, index) => html.replaceAll('{{PAGE}}', String(index + 1)));
+    // Moved and scaled blocks (see tole-arrange.js); while arranging, blocks also become selectable.
+    return pages.map((html, index) => arrangePage(html.replaceAll('{{PAGE}}', String(index + 1)), data.arrange, { editing: arranging }));
 }
 
 /** Sections that would print a placeholder instead of real content. */

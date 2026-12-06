@@ -26,6 +26,8 @@ const LAYOUT_FIELDS = [
     'contactNumber', 'contactEmail', 'website', 'location',
 ];
 const LAYOUT_IMAGE_ROLES = ['fixed', 'keep', 'slot'];
+const LAYOUT_EXTRA_KINDS = ['text', 'rect', 'ellipse'];
+const LAYOUT_MAX_EXTRAS = 60;
 const LAYOUT_TOKEN = '/\{([a-zA-Z]+)(?::(?:upper|lower|title))?(?:@(?:long|short|numeric))?\}/';
 
 function layout_number(mixed $value, float $min, float $max, float $default = 0.0): float
@@ -217,6 +219,72 @@ function layout_missing_files(int $templateId, array $layout): array
     return array_values(array_filter(array_keys(layout_expected_files($layout)), static fn(string $file) => !is_file($dir . '/' . $file)));
 }
 
+/** A hex colour, or '' for "none" (a shape without fill, a text box without background). */
+function layout_optional_color(mixed $value): string
+{
+    return is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value) ? strtolower($value) : '';
+}
+
+/** Moved and resized template elements: { elementId: {x, y, w, h} }. */
+function normalize_report_geo(mixed $in): array
+{
+    $in = is_object($in) ? (array) $in : $in;
+    $geo = [];
+    foreach (array_slice(is_array($in) ? $in : [], 0, 500, true) as $key => $box) {
+        $box = is_object($box) ? (array) $box : $box;
+        if (!is_string($key) || !preg_match('/^[til]\d{1,6}$/', $key) || !is_array($box)) {
+            continue;
+        }
+        $geo[$key] = [
+            'x' => layout_number($box['x'] ?? 0, -300, 1100),
+            'y' => layout_number($box['y'] ?? 0, -300, 2600),
+            'w' => layout_number($box['w'] ?? 10, 4, 1400, 10),
+            'h' => layout_number($box['h'] ?? 10, 4, 2800, 10),
+        ];
+    }
+    return $geo;
+}
+
+/** Text boxes and shapes added on a page by the person: [{id, kind, x, y, w, h, ...}]. */
+function normalize_report_extras(mixed $in): array
+{
+    $extras = [];
+    $seen = [];
+    foreach (array_slice(is_array($in) ? $in : [], 0, LAYOUT_MAX_EXTRAS) as $item) {
+        $item = is_object($item) ? (array) $item : $item;
+        if (!is_array($item)) {
+            continue;
+        }
+        $id = is_string($item['id'] ?? null) ? $item['id'] : '';
+        if (!preg_match('/^x[a-z0-9]{1,12}$/', $id) || isset($seen[$id])) {
+            continue;
+        }
+        $seen[$id] = true;
+        $kind = in_array($item['kind'] ?? '', LAYOUT_EXTRA_KINDS, true) ? $item['kind'] : 'text';
+        $extras[] = [
+            'id' => $id,
+            'kind' => $kind,
+            'x' => layout_number($item['x'] ?? 0, -300, 1100),
+            'y' => layout_number($item['y'] ?? 0, -300, 2600),
+            'w' => layout_number($item['w'] ?? 100, 4, 1400, 100),
+            'h' => layout_number($item['h'] ?? 40, 4, 2800, 40),
+            'text' => $kind === 'text' ? clean_text($item['text'] ?? '', 3000) : '',
+            'font' => in_array($item['font'] ?? '', LAYOUT_FONTS, true) ? $item['font'] : 'sans',
+            'size' => layout_number($item['size'] ?? 16, 6, 200, 16),
+            'weight' => ((int) round(layout_number($item['weight'] ?? 400, 100, 900, 400) / 100)) * 100,
+            'italic' => ($item['italic'] ?? false) === true,
+            'color' => layout_color($item['color'] ?? null),
+            'align' => in_array($item['align'] ?? '', ['left', 'center', 'right'], true) ? $item['align'] : 'left',
+            'fill' => layout_optional_color($item['fill'] ?? ''),
+            'border' => layout_optional_color($item['border'] ?? ''),
+            'borderW' => layout_number($item['borderW'] ?? 0, 0, 30),
+            'radius' => layout_number($item['radius'] ?? 0, 0, 400),
+            'link' => clean_url($item['link'] ?? ''),
+        ];
+    }
+    return $extras;
+}
+
 /**
  * The report side: which template pages the report uses and what changed on each.
  * $pageCount = pages in the template (null when unknown: indexes are only range-checked).
@@ -233,7 +301,7 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
         if (!is_array($page)) {
             continue;
         }
-        foreach (['texts', 'images', 'links'] as $part) {
+        foreach (['texts', 'images', 'links', 'geo'] as $part) {
             if (isset($page[$part]) && is_object($page[$part])) {
                 $page[$part] = (array) $page[$part];
             }
@@ -278,6 +346,8 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
             'id' => $id, 'src' => $src,
             'texts' => (object) $texts, 'images' => (object) $images, 'links' => (object) $links,
             'hidden' => array_values(array_unique($hidden)),
+            'geo' => (object) normalize_report_geo($page['geo'] ?? null),
+            'extras' => normalize_report_extras($page['extras'] ?? null),
         ];
     }
     $templateId = filter_var($in['templateId'] ?? null, FILTER_VALIDATE_INT);
@@ -289,7 +359,7 @@ function fresh_report_layout(array $templateLayout, ?int $templateId = null): ar
 {
     $pages = [];
     foreach (array_keys($templateLayout['pages']) as $index) {
-        $pages[] = ['id' => 'p' . random_token(5), 'src' => $index, 'texts' => (object) [], 'images' => (object) [], 'links' => (object) [], 'hidden' => []];
+        $pages[] = ['id' => 'p' . random_token(5), 'src' => $index, 'texts' => (object) [], 'images' => (object) [], 'links' => (object) [], 'hidden' => [], 'geo' => (object) [], 'extras' => []];
     }
     return ['templateId' => $templateId, 'pages' => $pages];
 }
@@ -323,6 +393,8 @@ function duplicate_report_layout(?array $layout, ?array $template): ?array
         $page['images'] = (object) $kept;
         $page['texts'] = (object) (array) $page['texts'];
         $page['links'] = (object) (array) $page['links'];
+        $page['geo'] = (object) (array) ($page['geo'] ?? []);
+        $page['extras'] = array_values((array) ($page['extras'] ?? []));
     }
     unset($page);
     return $layout;

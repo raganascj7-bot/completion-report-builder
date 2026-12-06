@@ -13,8 +13,12 @@ import { toast, confirmDialog } from '../lib/ui.js';
 import { store, change, setPath } from './store.js';
 import { prepareImage } from './image-prep.js';
 import {
-    prepareLayout, textContent, soleField, LAYOUT_FIELDS, newPageId, fitTexts,
+    prepareLayout, textContent, soleField, LAYOUT_FIELDS, newPageId, fitTexts, LAYOUT_FONT_STACKS,
 } from './layout-render.js';
+import {
+    initArrange, drawFrame, effectiveBox, setBox, resetBox, hasMoved, addExtra, updateExtra, duplicateExtra,
+    reorderExtra, removeElement, undo, redo, canUndo, canRedo,
+} from './arrange.js';
 
 let host = null;             // { nav, editor, preview, renderPreview, renderPreviewSoon }
 let current = null;          // id of the open report page
@@ -82,9 +86,74 @@ function itemList(page) {
         return `<li><button type="button" class="lt-item${hidden.has(image.id) ? ' is-hidden' : ''}${!set && image.role === 'slot' ? ' is-empty' : ''}" data-lt-select="${image.id}">
             <span class="lt-item-kind">Picture ${index + 1}</span><span>${status}</span></button></li>`;
     }).join('');
-    return `<p class="muted small">Click any text or picture on the page (right) to change it — or pick it here.</p>
+    return `${arrangeToolbar()}
+        <p class="muted small">Click any text or picture on the page (right) to change it. Drag it to move it, drag the square handles to resize. Arrow keys nudge (Shift = 10 px; press Esc first if you are typing), Delete removes, Ctrl+Z undoes.</p>
+        ${extrasList(page)}
         ${pictures ? `<p class="design-subhead">Pictures</p><ul class="lt-items">${pictures}</ul>` : ''}
         ${texts ? `<p class="design-subhead">Texts</p><ul class="lt-items">${texts}</ul>` : ''}`;
+}
+
+function arrangeToolbar() {
+    return `<div class="arr-toolbar" role="toolbar" aria-label="Add to this page">
+        <button type="button" class="btn btn-secondary btn-sm" data-lt-add-extra="text">+ Text box</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-lt-add-extra="rect">+ Rectangle</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-lt-add-extra="ellipse">+ Circle</button>
+        <span class="arr-toolbar-gap"></span>
+        <button type="button" class="btn btn-ghost btn-sm" data-lt-undo${canUndo() ? '' : ' disabled'} aria-label="Undo">↶ Undo</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-lt-redo${canRedo() ? '' : ' disabled'} aria-label="Redo">↷ Redo</button>
+    </div>`;
+}
+
+function extrasList(page) {
+    if (!page.extras?.length) return '';
+    const items = page.extras.map((item) => {
+        const label = item.kind === 'text' ? (item.text || '(empty)').replace(/\s+/g, ' ').slice(0, 60) : item.kind === 'rect' ? 'Rectangle' : 'Circle';
+        return `<li><button type="button" class="lt-item" data-lt-select="${esc(item.id)}"><span class="lt-item-kind">${item.kind === 'text' ? 'Added text' : 'Shape'}</span><span>${esc(label)}</span></button></li>`;
+    }).join('');
+    return `<p class="design-subhead">Added to this page</p><ul class="lt-items">${items}</ul>`;
+}
+
+/** X, Y, width, height in page pixels (a page is 794 px wide), for exact placement. */
+function boxFields(page, id) {
+    const box = effectiveBox(page, id);
+    if (!box) return '';
+    const field = (name, label) => `<label class="arr-num">${label}<input type="number" step="1" data-lt-box="${name}" value="${Math.round(box[name])}"></label>`;
+    return `<div class="arr-box"><p class="design-subhead">Position and size</p>
+        <div class="arr-box-grid">${field('x', 'X')}${field('y', 'Y')}${field('w', 'Width')}${field('h', 'Height')}</div>
+        ${hasMoved(page, id) ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-reset-box="${esc(id)}">Back to the template position</button>` : ''}</div>`;
+}
+
+function extraPanel(page, item) {
+    const isText = item.kind === 'text';
+    const colorField = (key, label, value, allowNone) => `<div class="arr-color"><span class="arr-color-label">${label}</span>
+        <input type="color" aria-label="${label}" data-lt-extra-color="${key}" value="${value || '#ffffff'}"${value ? '' : ' disabled'}>
+        ${allowNone ? `<label class="arr-none"><input type="checkbox" data-lt-extra-none="${key}"${value ? '' : ' checked'}> None</label>` : ''}</div>`;
+    const fonts = Object.keys(LAYOUT_FONT_STACKS).map((key) => `<option value="${key}"${item.font === key ? ' selected' : ''}>${key[0].toUpperCase()}${key.slice(1)}</option>`).join('');
+    return `<div class="stack">
+        ${isText ? `<label>Text <textarea rows="4" data-lt-extra-text maxlength="3000">${esc(item.text)}</textarea></label>
+        <div class="arr-row">
+            <label class="inline-select">Size <input type="number" min="6" max="200" step="1" data-lt-extra="size" value="${item.size}" style="width:70px"></label>
+            <label class="inline-select">Font <select data-lt-extra="font">${fonts}</select></label>
+        </div>
+        <div class="arr-row">
+            <button type="button" class="btn btn-sm ${item.weight >= 600 ? 'btn-primary' : 'btn-secondary'}" data-lt-extra-toggle="bold" aria-pressed="${item.weight >= 600}"><b>B</b></button>
+            <button type="button" class="btn btn-sm ${item.italic ? 'btn-primary' : 'btn-secondary'}" data-lt-extra-toggle="italic" aria-pressed="${item.italic}"><i>I</i></button>
+            ${['left', 'center', 'right'].map((align) => `<button type="button" class="btn btn-sm ${item.align === align ? 'btn-primary' : 'btn-secondary'}" data-lt-extra-align="${align}" aria-pressed="${item.align === align}">${align[0].toUpperCase()}${align.slice(1)}</button>`).join('')}
+        </div>
+        ${colorField('color', 'Text colour', item.color, false)}` : ''}
+        ${colorField('fill', isText ? 'Background' : 'Fill', item.fill, true)}
+        ${colorField('border', 'Outline', item.border, true)}
+        ${item.border ? `<label class="inline-select">Outline width <input type="number" min="0" max="30" step="1" data-lt-extra="borderW" value="${item.borderW}" style="width:70px"></label>` : ''}
+        ${item.kind !== 'ellipse' ? `<label class="inline-select">Rounded corners <input type="number" min="0" max="400" step="1" data-lt-extra="radius" value="${item.radius}" style="width:70px"></label>` : ''}
+        ${isText ? `<label>Link address (optional) <input type="url" data-lt-extra="link" value="${esc(item.link ?? '')}" maxlength="2000" placeholder="https://…"></label>` : ''}
+        ${boxFields(page, item.id)}
+        <div class="lt-panel-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-duplicate="${esc(item.id)}">Duplicate</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="front">Bring to front</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="back">Send to back</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-extra-delete="${esc(item.id)}">Delete</button>
+        </div>
+    </div>`;
 }
 
 function textPanel(page, text) {
@@ -110,6 +179,7 @@ function textPanel(page, text) {
             ${content.source === 'edited' ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-reset="${text.id}">Back to the template text</button>` : ''}
             <button type="button" class="btn btn-ghost btn-sm" data-lt-hide="${text.id}">${hidden ? 'Show this text' : 'Hide this text'}</button>
         </div>
+        ${boxFields(page, text.id)}
     </div>`;
 }
 
@@ -135,6 +205,7 @@ function imagePanel(page, image) {
             ${meta ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-unset="${image.id}">${image.role === 'slot' ? 'Remove picture' : 'Back to the original photo'}</button>` : ''}
             <button type="button" class="btn btn-ghost btn-sm" data-lt-hide="${image.id}">${hidden ? 'Show this picture' : 'Hide this picture'}</button>
         </div>
+        ${boxFields(page, image.id)}
     </div>`;
 }
 
@@ -160,10 +231,11 @@ export function renderLayoutEditor() {
         const text = template.texts.find((item) => item.id === selected);
         const image = template.images.find((item) => item.id === selected);
         const link = template.links.find((item) => item.id === selected);
-        const title = text ? 'Text' : image ? 'Picture' : 'Link';
+        const extra = page.extras?.find((item) => item.id === selected);
+        const title = text ? 'Text' : image ? 'Picture' : extra ? (extra.kind === 'text' ? 'Added text' : 'Shape') : 'Link';
         body = `<div class="lt-selected-head"><button type="button" class="btn btn-ghost btn-sm" data-lt-select="">← All items on this page</button>
             <h3>${title}</h3></div>`
-            + (text ? textPanel(page, text) : image ? imagePanel(page, image) : link ? linkPanel(page, link) : '');
+            + (text ? textPanel(page, text) : image ? imagePanel(page, image) : extra ? extraPanel(page, extra) : link ? linkPanel(page, link) : '');
     } else {
         body = itemList(page);
     }
@@ -184,6 +256,7 @@ export function highlightSelection() {
     pageElement?.parentElement?.classList.add('is-current-page');
     if (selected) $(`[data-el="${selected}"]`, pageElement ?? host.preview)?.classList.add('is-selected');
     if (pageElement) fitTexts(pageElement.closest('.preview-pages') ?? host.preview);
+    drawFrame();
 }
 
 function scrollToPage(id) {
@@ -254,7 +327,10 @@ async function pageAction(action) {
         // Same texts; pictures that change every month start empty on the copy.
         const images = Object.fromEntries(Object.entries(page.images ?? {})
             .filter(([id]) => template.images.find((image) => image.id === id)?.role !== 'slot'));
-        const copy = { id: newPageId(), src: page.src, texts: { ...(page.texts ?? {}) }, images, links: { ...(page.links ?? {}) }, hidden: [...(page.hidden ?? [])] };
+        const copy = {
+            id: newPageId(), src: page.src, texts: { ...(page.texts ?? {}) }, images, links: { ...(page.links ?? {}) }, hidden: [...(page.hidden ?? [])],
+            geo: { ...(page.geo ?? {}) }, extras: (page.extras ?? []).map((item) => ({ ...item })),
+        };
         list.splice(index + 1, 0, copy);
         current = copy.id;
         selected = null;
@@ -281,6 +357,14 @@ async function pageAction(action) {
 export function initLayoutEditor(parts) {
     host = parts;
     current = pages()[0]?.id ?? null;
+    initArrange({
+        preview: host.preview,
+        isActive: () => isLayoutMode(),
+        selected: () => selected,
+        current: () => current,
+        pageById,
+        select: (pageId, elementId) => open(pageId, { element: elementId, scroll: false }),
+    });
 
     host.nav.addEventListener('click', (event) => {
         const button = event.target.closest('[data-lt-open]');
@@ -295,7 +379,7 @@ export function initLayoutEditor(parts) {
         if (!pageElement) return;
         const element = event.target.closest('[data-el]');
         open(pageElement.dataset.ltPage, { element: element?.dataset.el ?? null, scroll: false });
-        if (element?.matches('.lt-text')) $('[data-lt-text]', host.editor)?.focus();
+        if (element?.matches('.lt-text')) $('[data-lt-text], [data-lt-extra-text]', host.editor)?.focus();
     });
 
     // Drop a picture straight onto a picture box on the page.
@@ -315,6 +399,33 @@ export function initLayoutEditor(parts) {
         if (!isLayoutMode()) return;
         const page = pageById(current);
         const target = event.target;
+        const addKind = target.closest('[data-lt-add-extra]')?.dataset.ltAddExtra;
+        if (addKind && page) {
+            const id = addExtra(page, addKind, templateOf(page)?.height ?? 1123);
+            if (id) { selected = id; refreshLayoutUi(); if (addKind === 'text') $('[data-lt-extra-text]', host.editor)?.select(); }
+            return;
+        }
+        if (target.closest('[data-lt-undo]')) { undo(); return; }
+        if (target.closest('[data-lt-redo]')) { redo(); return; }
+        const resetBoxButton = target.closest('[data-lt-reset-box]');
+        if (resetBoxButton && page) { resetBox(page, resetBoxButton.dataset.ltResetBox); return; }
+        const extraId = selected && page?.extras?.some((item) => item.id === selected) ? selected : null;
+        if (extraId) {
+            const toggle = target.closest('[data-lt-extra-toggle]')?.dataset.ltExtraToggle;
+            const alignTo = target.closest('[data-lt-extra-align]')?.dataset.ltExtraAlign;
+            const item = page.extras.find((entry) => entry.id === extraId);
+            if (toggle === 'bold') { updateExtra(page, extraId, { weight: item.weight >= 600 ? 400 : 700 }, { undoable: true }); return; }
+            if (toggle === 'italic') { updateExtra(page, extraId, { italic: !item.italic }, { undoable: true }); return; }
+            if (alignTo) { updateExtra(page, extraId, { align: alignTo }, { undoable: true }); return; }
+            if (target.closest('[data-lt-extra-duplicate]')) {
+                const copy = duplicateExtra(page, extraId);
+                if (copy) { selected = copy; refreshLayoutUi(); }
+                return;
+            }
+            const order = target.closest('[data-lt-extra-order]')?.dataset.ltExtraOrder;
+            if (order) { reorderExtra(page, extraId, order); return; }
+            if (target.closest('[data-lt-extra-delete]')) { removeElement(page, extraId); selected = null; refreshLayoutUi(); return; }
+        }
         const select = target.closest('[data-lt-select]');
         if (select) {
             open(current, { element: select.dataset.ltSelect || null, scroll: false });
@@ -357,6 +468,10 @@ export function initLayoutEditor(parts) {
     });
 
     host.editor.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && event.target.matches?.('textarea, input')) {
+            event.target.blur();   // back to the page: the arrow keys now move the selected item
+            return;
+        }
         const drop = event.target.closest?.('[data-lt-drop]');
         if (drop && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
@@ -378,6 +493,35 @@ export function initLayoutEditor(parts) {
         const page = pageById(current);
         if (!page) return;
         const template = templateOf(page);
+        const box = event.target.closest?.('[data-lt-box]');
+        if (box && selected) {
+            const value = Number(box.value);
+            if (Number.isFinite(value)) setBox(page, selected, { [box.dataset.ltBox]: value });
+            return;
+        }
+        if (event.target.matches('[data-lt-extra-text]')) {
+            updateExtra(page, selected, { text: event.target.value });
+            return;
+        }
+        const extraField = event.target.closest?.('[data-lt-extra]');
+        if (extraField && selected) {
+            const key = extraField.dataset.ltExtra;
+            const numeric = ['size', 'borderW', 'radius'].includes(key);
+            updateExtra(page, selected, { [key]: numeric ? Math.max(0, Number(extraField.value) || 0) : extraField.value }, { undoable: key !== 'link' });
+            return;
+        }
+        const colorField = event.target.closest?.('[data-lt-extra-color]');
+        if (colorField && selected) {
+            updateExtra(page, selected, { [colorField.dataset.ltExtraColor]: colorField.value });
+            return;
+        }
+        if (event.target.matches('[data-lt-extra-none]') && selected) {
+            const key = event.target.dataset.ltExtraNone;
+            const item = page.extras?.find((entry) => entry.id === selected);
+            updateExtra(page, selected, { [key]: event.target.checked ? '' : (key === 'border' ? '#111111' : '#e8ecff') }, { undoable: true });
+            if (!event.target.checked && key === 'border' && item && !item.borderW) updateExtra(page, selected, { borderW: 2 });
+            return;
+        }
         if (event.target.matches('[data-lt-text]')) {
             const text = template.texts.find((item) => item.id === event.target.dataset.ltText);
             if (text) setText(page, text, event.target.value);
@@ -401,7 +545,7 @@ export function initLayoutEditor(parts) {
         } else if (event.target.matches('[data-lt-add]') && event.target.value !== '') {
             const list = pages();
             const index = list.findIndex((item) => item.id === current);
-            const added = { id: newPageId(), src: Number(event.target.value), texts: {}, images: {}, links: {}, hidden: [] };
+            const added = { id: newPageId(), src: Number(event.target.value), texts: {}, images: {}, links: {}, hidden: [], geo: {}, extras: [] };
             list.splice(index + 1, 0, added);
             current = added.id;
             selected = null;
@@ -429,7 +573,7 @@ export function refreshLayoutUi() {
     if (!pageById(current)) current = pages()[0]?.id ?? null;
     const page = pageById(current);
     const template = page ? templateOf(page) : null;
-    if (selected && !(template && [...template.texts, ...template.images, ...template.links].some((item) => item.id === selected))) selected = null;
+    if (selected && !(template && ([...template.texts, ...template.images, ...template.links, ...(page.extras ?? [])].some((item) => item.id === selected)))) selected = null;
     renderLayoutNav();
     renderLayoutEditor();
     highlightSelection();

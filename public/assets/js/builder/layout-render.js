@@ -299,8 +299,12 @@ function textHtml(text, reportPage, state, options) {
     const href = link ? safeUrl(link) : '';
     const tag = href ? 'a' : 'div';
     const wide = !exact;   // changed text may use the free space beside it
+    const geo = reportPage?.geo?.[text.id];   // moved or resized by the person: that box wins
+    const resized = geo && (Math.abs(geo.w - text.boxW) > 0.6 || Math.abs(geo.h - text.h) > 0.6);
+    const maxH = geo ? (resized ? geo.h : Math.max(geo.h, Math.min(text.maxH, options.pageHeight - geo.y - 10))) : text.maxH;
     const style = [
-        `left:${wide ? text.freeX : text.boxX}px`, `top:${text.y}px`, `width:${wide ? text.freeW : text.boxW}px`,
+        `left:${geo ? geo.x : wide ? text.freeX : text.boxX}px`, `top:${geo ? geo.y : text.y}px`,
+        `width:${geo ? geo.w : wide ? text.freeW : text.boxW}px`, resized ? `height:${geo.h}px` : '',
         `font:${fontCss(text.font, text.weight, text.italic, text.size)}`, `line-height:${text.lineHeight}px`,
         `color:${text.color}`, `text-align:${text.align}`,
         text.letterSpacing ? `letter-spacing:${text.letterSpacing}px` : '',
@@ -310,11 +314,12 @@ function textHtml(text, reportPage, state, options) {
         `overflow-wrap:${source === 'edited' ? 'break-word' : 'normal'}`,
     ].filter(Boolean).join(';');
     const empty = !exact && value.trim() === '' && options.editing;
-    return `<${tag} class="lt-text${empty ? ' is-empty' : ''}" data-el="${text.id}" data-maxh="${Math.round(text.maxH)}" style="${esc(style)}"${href ? ` href="${esc(href)}" target="_blank" rel="noopener"` : ''}>${esc(empty ? '(empty)' : value)}</${tag}>`;
+    return `<${tag} class="lt-text${empty ? ' is-empty' : ''}" data-el="${text.id}" data-maxh="${Math.round(maxH)}" style="${esc(style)}"${href ? ` href="${esc(href)}" target="_blank" rel="noopener"` : ''}>${esc(empty ? '(empty)' : value)}</${tag}>`;
 }
 
 function imageHtml(image, reportPage, state, options) {
-    const box = `left:${image.x}px;top:${image.y}px;width:${image.w}px;height:${image.h}px`;   // numbers only: safe in an attribute
+    const at = reportPage?.geo?.[image.id] ?? image;   // moved or resized by the person, or as in the template
+    const box = `left:${at.x}px;top:${at.y}px;width:${at.w}px;height:${at.h}px`;   // numbers only: safe in an attribute
     const set = reportPage?.images?.[image.id];
     const meta = set?.imageId ? state?.images?.[String(set.imageId)] : null;
     const maskUrl = image.mask ? options.asset(`${image.id}-mask`) : '';
@@ -331,6 +336,33 @@ function imageHtml(image, reportPage, state, options) {
     return `<img class="lt-img" data-el="${image.id}" src="${esc(options.asset(image.id))}" alt="" style="${box}">`;
 }
 
+/** A text box or shape the person added on a page (report data, page.extras[]). */
+export function extraHtml(item) {
+    const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+    const box = [`left:${num(item.x)}px`, `top:${num(item.y)}px`, `width:${num(item.w)}px`, `height:${num(item.h)}px`];
+    const color = (value) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? value : '');
+    const fill = color(item.fill);
+    const border = color(item.border);
+    const borderW = Math.max(0, num(item.borderW));
+    if (item.kind === 'text') {
+        const href = item.link ? safeUrl(item.link) : '';
+        const style = [
+            ...box, `font:${fontCss(item.font, num(item.weight) || 400, item.italic === true, num(item.size) || 16)}`,
+            'line-height:1.25', `color:${color(item.color) || '#111111'}`, `text-align:${['left', 'center', 'right'].includes(item.align) ? item.align : 'left'}`,
+            'white-space:pre-wrap', 'overflow-wrap:break-word',
+            fill ? `background:${fill}` : '', border && borderW ? `border:${borderW}px solid ${border}` : '',
+            item.radius ? `border-radius:${num(item.radius)}px` : '',
+        ].filter(Boolean).join(';');
+        const tag = href ? 'a' : 'div';
+        return `<${tag} class="lt-text lt-extra" data-el="${esc(item.id)}" data-maxh="${Math.round(num(item.h))}" style="${esc(style)}"${href ? ` href="${esc(href)}" target="_blank" rel="noopener"` : ''}>${esc(item.text ?? '')}</${tag}>`;
+    }
+    const style = [
+        ...box, fill ? `background:${fill}` : '', border && borderW ? `border:${borderW}px solid ${border}` : '',
+        item.kind === 'ellipse' ? 'border-radius:50%' : item.radius ? `border-radius:${num(item.radius)}px` : '',
+    ].filter(Boolean).join(';');
+    return `<div class="lt-shape lt-extra" data-el="${esc(item.id)}" style="${esc(style)}"></div>`;
+}
+
 /**
  * HTML of one report page.
  * options: { asset(name) → URL for this template page's files, editing, pageId, label }
@@ -338,13 +370,16 @@ function imageHtml(image, reportPage, state, options) {
 export function layoutPageHtml(templatePage, reportPage, state, options) {
     const hidden = new Set(reportPage?.hidden ?? []);
     const images = templatePage.images.filter((image) => !hidden.has(image.id)).map((image) => imageHtml(image, reportPage, state, options)).join('');
-    const texts = templatePage.texts.filter((text) => !hidden.has(text.id)).map((text) => textHtml(text, reportPage, state, options)).join('');
+    const texts = templatePage.texts.filter((text) => !hidden.has(text.id)).map((text) => textHtml(text, reportPage, state, { ...options, pageHeight: templatePage.height })).join('');
     const links = templatePage.links.filter((link) => !hidden.has(link.id)).map((link) => {
         const url = safeUrl(reportPage?.links?.[link.id] ?? link.url);
-        return url ? `<a class="lt-link" data-el="${link.id}" href="${esc(url)}" target="_blank" rel="noopener" style="left:${link.x}px;top:${link.y}px;width:${link.w}px;height:${link.h}px"></a>` : '';
+        const at = reportPage?.geo?.[link.id] ?? link;
+        return url ? `<a class="lt-link" data-el="${link.id}" href="${esc(url)}" target="_blank" rel="noopener" style="left:${at.x}px;top:${at.y}px;width:${at.w}px;height:${at.h}px"></a>` : '';
     }).join('');
+    options = { ...options, pageHeight: templatePage.height };
+    const extras = (reportPage?.extras ?? []).map((item) => extraHtml(item)).join('');
     return `<div class="report-page lt-page${options.editing ? ' lt-editing' : ''}" data-lt-page="${esc(options.pageId ?? '')}" style="height:${templatePage.height}px" aria-label="${esc(options.label ?? 'Page')}">`
-        + `<img class="lt-bg" src="${esc(options.asset('bg'))}" alt="">${images}${texts}${links}</div>`;
+        + `<img class="lt-bg" src="${esc(options.asset('bg'))}" alt="">${images}${texts}${extras}${links}</div>`;
 }
 
 /**
@@ -414,7 +449,7 @@ export const newPageId = () => `p${Date.now().toString(36)}${(seq += 1).toString
 
 /** A fresh report layout: one page per template page, nothing changed yet. */
 export function freshReportLayout(layout, templateId = null) {
-    return { templateId, pages: layout.pages.map((_, index) => ({ id: newPageId(), src: index, texts: {}, images: {}, links: {}, hidden: [] })) };
+    return { templateId, pages: layout.pages.map((_, index) => ({ id: newPageId(), src: index, texts: {}, images: {}, links: {}, hidden: [], geo: {}, extras: [] })) };
 }
 
 /** Template pages whose picture slots are still empty, as names for a warning. */

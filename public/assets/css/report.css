@@ -263,3 +263,9 @@
 .lt-editing [data-el].is-selected { outline: 2px solid #3500ff; outline-offset: 1px; }
 .lt-editing .lt-text.is-overflowing { outline: 2px solid #d92d20; outline-offset: 1px; }
 .lt-editing .lt-text.is-empty { color: #9aa0ad !important; font-style: italic; }
+
+/* ---------- Added text boxes and shapes (exact-copy pages) ---------- */
+.lt-page .lt-shape { position: absolute; display: block; margin: 0; padding: 0; }
+.lt-page .lt-extra { box-sizing: border-box; }
+.lt-editing [data-el] { touch-action: none; }
+.lt-editing .lt-text, .lt-editing .lt-img, .lt-editing .lt-shape { cursor: move; }

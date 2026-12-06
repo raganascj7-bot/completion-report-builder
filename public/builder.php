@@ -59,12 +59,21 @@ page_top($label, 'reports', 'builder-page');
     <aside class="previewpane" aria-label="Live preview">
         <div class="previewpane-head">
             <span>Live preview <span class="muted" id="pageCount"></span></span>
+            <div class="arrange-tools" id="arrangeTools" hidden>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnArrange" aria-pressed="false" title="Move and resize the blocks on the pages">Arrange</button>
+                <span id="arrangeExtra" hidden>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnArrUndo" aria-label="Undo" disabled>↶</button>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnArrRedo" aria-label="Redo" disabled>↷</button>
+                    <button type="button" class="btn btn-ghost btn-xs" id="btnArrReset">Reset all</button>
+                </span>
+            </div>
             <div class="preview-zoom">
                 <button type="button" class="btn btn-ghost btn-xs" id="zoomOut" aria-label="Zoom out">−</button>
                 <span id="zoomLevel">70%</span>
                 <button type="button" class="btn btn-ghost btn-xs" id="zoomIn" aria-label="Zoom in">+</button>
             </div>
         </div>
+        <p class="arrange-hint" id="arrangeHint" hidden>Arrange mode: drag a block to move it, drag a corner to resize it. Changes apply to every page of that section. Arrow keys nudge · Delete puts a block back · Ctrl+Z undoes.</p>
         <div class="previewpane-scroll" id="previewScroll">
             <div class="preview-pages" id="previewPages"></div>
         </div>

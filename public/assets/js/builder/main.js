@@ -10,6 +10,7 @@ import { exportPdf } from './export-pdf.js';
 import { initLayoutEditor, isLayoutMode, refreshLayoutUi, renderLayoutNav, highlightSelection } from './layout-editor.js';
 import { freshReportLayout, prepareLayout, fitTexts, measureRoom } from './layout-render.js';
 import { wireShareButtons } from '../lib/share.js';
+import { initToleArrange, isArranging, drawBlockFrame, refreshArrangeTools } from './tole-arrange.js';
 
 const config = JSON.parse($('#builderConfig').textContent);
 const ZOOM_KEY = 'crb:zoom';
@@ -50,7 +51,7 @@ function applyZoom() {
 
 function renderPreview() {
     const layoutMode = isLayoutMode();
-    const pages = buildPages(store, { editing: layoutMode });
+    const pages = buildPages(store, { editing: layoutMode, arranging: !layoutMode && isArranging() });
     $('#previewPages').innerHTML = pages.map((html, index) =>
         `<div class="preview-frame" data-page-number="${index + 1}">${html}</div>`).join('');
     $('#pageCount').textContent = `· ${pages.length} pages`;
@@ -58,6 +59,8 @@ function renderPreview() {
     if (layoutMode) {
         fitTexts($('#previewPages'));
         highlightSelection();
+    } else {
+        drawBlockFrame();
     }
 }
 
@@ -73,6 +76,7 @@ function renderWorkArea() {
     document.body.classList.toggle('is-layout-mode', isLayoutMode());
     if (isLayoutMode()) refreshLayoutUi();
     else renderEditor();
+    refreshArrangeTools();
 }
 const renderPreviewSoon = debounce(renderPreview, 250);
 
@@ -187,7 +191,7 @@ function wire() {
 
     // Click a page in the preview to edit that section; links open in a new tab.
     $('#previewPages').addEventListener('click', (event) => {
-        if (isLayoutMode()) return;   // the page editor handles clicks on copied pages
+        if (isLayoutMode() || isArranging()) return;   // the page editor / arrange mode handle clicks on the pages
         const link = event.target.closest('a[href]');
         if (link) {
             event.preventDefault();
@@ -332,6 +336,7 @@ async function init() {
     initEditor($('#editor'));
     initLayoutEditor({ nav: $('#sectionList'), editor: $('#editor'), preview: $('#previewPages'), renderPreview, renderPreviewSoon });
     wire();
+    initToleArrange({ preview: $('#previewPages'), isAvailable: () => !isLayoutMode(), rerender: renderPreview });
     $('#reportStatus').value = store.status;
     renderDesignSelect();
     renderWorkArea();

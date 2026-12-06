@@ -324,6 +324,50 @@ function normalize_report_data(array $in, array $allowedImageIds): array
         $out['layout'] = $layout;
     }
 
+    // Moved and scaled blocks of the built-in TOLE pages (see normalize_report_arrange).
+    $arrange = normalize_report_arrange($in['arrange'] ?? null);
+    if ($arrange) {
+        $out['arrange'] = $arrange;
+    }
+
+    return $out;
+}
+
+const ARRANGE_SECTIONS = ['cover', 'summary', 'calendar', 'content', 'posted', 'creatives', 'shoots', 'breakdown', 'contact'];
+
+/**
+ * Built-in (TOLE) pages are not free-form: each section keeps its content and order, but its
+ * blocks (title, photo, table, ...) can be moved and scaled. Stored as
+ *   arrange: { section: { "rp-title.0": {dx, dy, s} } }
+ * where the key is the block's class and its position among blocks of that class on the page.
+ */
+function normalize_report_arrange(mixed $in): array
+{
+    $in = is_object($in) ? (array) $in : $in;
+    $out = [];
+    foreach (is_array($in) ? $in : [] as $section => $blocks) {
+        $blocks = is_object($blocks) ? (array) $blocks : $blocks;
+        if (!is_string($section) || !in_array($section, ARRANGE_SECTIONS, true) || !is_array($blocks)) {
+            continue;
+        }
+        $clean = [];
+        foreach (array_slice($blocks, 0, 40, true) as $key => $box) {
+            $box = is_object($box) ? (array) $box : $box;
+            if (!is_string($key) || !preg_match('/^rp-[a-z0-9-]{1,40}\.\d{1,2}$/', $key) || !is_array($box)) {
+                continue;
+            }
+            $dx = layout_number($box['dx'] ?? 0, -900, 900);
+            $dy = layout_number($box['dy'] ?? 0, -1300, 1300);
+            $s = layout_number($box['s'] ?? 1, 0.2, 3, 1);
+            if (abs($dx) < 0.5 && abs($dy) < 0.5 && abs($s - 1) < 0.005) {
+                continue;   // back at its original place: nothing to store
+            }
+            $clean[$key] = ['dx' => $dx, 'dy' => $dy, 's' => $s];
+        }
+        if ($clean) {
+            $out[$section] = $clean;
+        }
+    }
     return $out;
 }
 
