@@ -40,9 +40,10 @@ function page_top(string $title, string $active = '', string $bodyClass = ''): v
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
     <title><?= e($title) ?> · <?= e(config('APP_NAME', 'Completion Report Builder')) ?></title>
-    <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+    <?= brand_favicon_tag() ?>
     <link rel="stylesheet" href="<?= e(asset('css/base.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
+    <?= brand_style_tag() ?>
     <?php if (in_array($bodyClass, ['builder-page', 'design-page'], true)): ?>
     <link rel="stylesheet" href="<?= e(asset('css/report.css')) ?>">
     <?php endif; ?>
@@ -51,7 +52,7 @@ function page_top(string $title, string $active = '', string $bodyClass = ''): v
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar">
     <a class="brand" href="reports.php" aria-label="Completion Report Builder home">
-        <?= logo_mark_svg() ?>
+        <?= brand_logo_html('logo-mark') ?>
         <span class="brand-text">Completion Report Builder</span>
     </a>
     <?php if ($user): ?>
@@ -102,16 +103,18 @@ function auth_page_top(string $title): void
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> · <?= e(config('APP_NAME', 'Completion Report Builder')) ?></title>
-    <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+    <?= brand_favicon_tag() ?>
     <link rel="stylesheet" href="<?= e(asset('css/base.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
+    <?= brand_style_tag() ?>
 </head>
 <body class="auth-body">
 <main class="auth-page" id="main">
     <section class="auth-brand" aria-hidden="true">
-        <div class="auth-logo"><?= logo_mark_svg('auth-mark') ?><span>DIGITAL<br>MARKETING<br>SERVICES</span></div>
+        <?php $brand = brand(); ?>
+        <div class="auth-logo"><?= brand_logo_html('auth-mark') ?><?php if ($brand['name'] !== ''): ?><span><?= nl2br(e($brand['name']), false) ?></span><?php endif; ?></div>
         <h1>Completion<br>Report <span class="lime">Builder</span></h1>
-        <p>Monthly client completion reports for JT Digital Marketing Services.</p>
+        <?php if ($brand['tagline'] !== ''): ?><p><?= e($brand['tagline']) ?></p><?php endif; ?>
         <div class="auth-arc"></div>
     </section>
     <section class="auth-card">

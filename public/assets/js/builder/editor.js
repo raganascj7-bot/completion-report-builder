@@ -167,14 +167,16 @@ const SECTION_FORMS = {
 
     shoots: () => card('', `<div class="card-row"><span class="small muted">${store.data.shoots.length} row(s)</span>
             <button type="button" class="btn btn-primary btn-sm" data-action="add-shoot">+ Add shoot</button></div>
+        ${extraColumnsBar('shoots')}
         <div class="tbl-wrap"><table class="edit-table">
-            <thead><tr><th class="col-date">Date</th><th>Content shoot description</th><th class="col-link">GDrive link</th><th class="col-tools"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <thead><tr><th class="col-date">Date</th><th>Content shoot description</th><th class="col-link">GDrive link</th>${colsOf('shoots').map((col) => `<th>${esc(col.title)}</th>`).join('')}<th class="col-tools"><span class="visually-hidden">Actions</span></th></tr></thead>
             <tbody>${store.data.shoots.map((row, index) => `<tr>
                 <td><input type="date" data-bind="shoots.${index}.date" value="${esc(row.date)}" aria-label="Date"></td>
                 <td><textarea data-bind="shoots.${index}.description" rows="3" maxlength="1500" aria-label="Description" placeholder="Cafe de Lipa – Capture ambient shots of…">${esc(row.description)}</textarea></td>
                 <td><input type="url" data-bind="shoots.${index}.link" value="${esc(row.link)}" placeholder="https://drive.google.com/…" maxlength="2000" aria-label="Google Drive link"></td>
+                ${colsOf('shoots').map((col) => `<td><textarea data-bind="shoots.${index}.cells.${col.id}" rows="3" maxlength="1500" aria-label="${esc(col.title)}">${esc(row.cells?.[col.id] ?? '')}</textarea></td>`).join('')}
                 <td>${rowTools('shoots', index, store.data.shoots.length)}</td>
-            </tr>`).join('') || '<tr><td colspan="4" class="muted small empty-cell">No shoots yet — add one per shoot.</td></tr>'}</tbody>
+            </tr>`).join('') || `<tr><td colspan="${4 + colsOf('shoots').length}" class="muted small empty-cell">No shoots yet — add one per shoot.</td></tr>`}</tbody>
         </table></div>`),
 
     breakdown: () => `<div class="card-row"><span class="small muted">${store.data.breakdown.length} row(s)</span>
@@ -182,6 +184,7 @@ const SECTION_FORMS = {
                 ${store.config.isAdmin && store.meta.clientId ? '<button type="button" class="btn btn-ghost btn-sm" data-action="save-preset">Save as this client’s default rows</button>' : ''}
                 <button type="button" class="btn btn-primary btn-sm" data-action="add-breakdown">+ Add row</button>
             </span></div>`
+        + extraColumnsBar('breakdown')
         + store.data.breakdown.map((row, index) => card(
             `<span>${esc(row.title || `Row ${index + 1}`)}</span>${rowTools('breakdown', index, store.data.breakdown.length)}`,
             `<div class="form-grid">
@@ -190,6 +193,7 @@ const SECTION_FORMS = {
                 ${input(`breakdown.${index}.title`, 'Scope title', { max: 200, placeholder: 'Facebook Content Management:' })}
                 ${textarea(`breakdown.${index}.bullets`, 'Scope details', { rows: 3, max: 4000, hint: 'one bullet per line', lines: true })}
                 ${textarea(`breakdown.${index}.note`, 'Note', { rows: 3, max: 1500 })}
+                ${colsOf('breakdown').map((col) => `<label>${esc(col.title || 'Extra column')}<textarea data-bind="breakdown.${index}.cells.${col.id}" rows="3" maxlength="1500">${esc(row.cells?.[col.id] ?? '')}</textarea></label>`).join('')}
             </div>`,
             'group-card',
         )).join(''),
@@ -281,7 +285,32 @@ function listAt(path) {
 
 const newId = () => `x${Math.random().toString(16).slice(2, 12)}`;
 
+/** The extra columns of a built-in table ('shoots' | 'breakdown'). */
+const colsOf = (table) => store.data.tableCols?.[table] ?? [];
+
+function extraColumnsBar(table) {
+    const cols = colsOf(table);
+    return `<div class="extra-cols"><span class="small muted">${cols.length ? 'Extra columns' : 'Need another column?'}</span>
+        ${cols.map((col, index) => `<span class="extra-col"><input type="text" data-bind="tableCols.${table}.${index}.title" value="${esc(col.title)}" maxlength="40" placeholder="Column name" aria-label="Name of extra column ${index + 1}">
+            <button type="button" class="icon-btn danger" data-action="del-col" data-table="${table}" data-index="${index}" title="Delete this column" aria-label="Delete column ${esc(col.title || index + 1)}">✕</button></span>`).join('')}
+        <button type="button" class="btn btn-ghost btn-sm" data-action="add-col" data-table="${table}"${cols.length >= 4 ? ' disabled' : ''}>+ Add column</button></div>`;
+}
+
 const ACTIONS = {
+    'add-col': (button) => {
+        const table = button.dataset.table;
+        if (!['shoots', 'breakdown'].includes(table) || colsOf(table).length >= 4) return;
+        store.data.tableCols = { ...(store.data.tableCols ?? {}), [table]: [...colsOf(table), { id: newId(), title: `Column ${colsOf(table).length + 1}` }] };
+        change({ structural: true });
+    },
+    'del-col': (button) => {
+        const table = button.dataset.table;
+        const col = colsOf(table)[Number(button.dataset.index)];
+        if (!col) return;
+        store.data.tableCols[table] = colsOf(table).filter((entry) => entry.id !== col.id);
+        for (const row of store.data[table]) if (row.cells) delete row.cells[col.id];
+        change({ structural: true });
+    },
     'add-posted': () => {
         store.data.posted.push({ id: newId(), title: 'CONTENT POSTED: ', columns: 'auto', images: [] });
         change({ structural: true });

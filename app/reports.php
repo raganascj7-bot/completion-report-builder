@@ -17,6 +17,7 @@ const LIMIT_POSTED_PAGES = 12;
 const LIMIT_CREATIVE_GROUPS = 30;
 const LIMIT_SHOOT_ROWS = 150;
 const LIMIT_BREAKDOWN_ROWS = 40;
+const LIMIT_TABLE_COLS = 4;           // extra columns the person may add to the Content Shoot and Breakdown tables
 
 function default_breakdown(): array
 {
@@ -71,6 +72,8 @@ function agency_settings(): array
         'contractor_name' => '', 'contractor_address' => '', 'prepared_by_name' => '',
         'prepared_by_company' => '', 'closing_note' => '', 'viber_name' => '', 'viber_number' => '',
         'email' => '', 'website' => '', 'location' => '', 'cover_image_file' => null, 'office_image_file' => null,
+        'brand_customized' => 0, 'brand_primary' => null, 'brand_accent' => null, 'brand_name' => null,
+        'brand_tagline' => null, 'brand_logo_file' => null, 'updated_at' => null,
     ];
     return $row ? array_merge($defaults, $row) : $defaults;
 }
@@ -152,6 +155,7 @@ function duplicate_report_data(array $source, int $month, int $year): array
     foreach ($data['breakdown'] as &$row) {
         $row['status'] = 'IN PROGRESS';
         $row['note'] = '';
+        unset($row['cells']);   // extra columns keep their titles but start empty each month
     }
     unset($row);
     return $data;
@@ -287,15 +291,51 @@ function normalize_report_data(array $in, array $allowedImageIds): array
         ];
     }
 
+    // Extra columns the person added next to the fixed ones: { shoots: [{id, title}], breakdown: [...] }.
+    $tableCols = [];
+    foreach (['shoots', 'breakdown'] as $table) {
+        $list = is_array($in['tableCols'][$table] ?? null) ? $in['tableCols'][$table] : [];
+        $seen = [];
+        foreach (array_slice($list, 0, LIMIT_TABLE_COLS) as $col) {
+            if (!is_array($col)) {
+                continue;
+            }
+            $id = normalize_id($col['id'] ?? '');
+            if (isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $tableCols[$table][] = ['id' => $id, 'title' => clean_line($col['title'] ?? '', 40)];
+        }
+    }
+    if ($tableCols) {
+        $out['tableCols'] = $tableCols;
+    }
+    /** Cell text of the extra columns of one row, keeping only columns that exist. */
+    $cellsFor = static function (array $row, string $table) use ($tableCols): array {
+        $cells = [];
+        foreach ($tableCols[$table] ?? [] as $col) {
+            $text = clean_text($row['cells'][$col['id']] ?? '', 1500);
+            if ($text !== '') {
+                $cells[$col['id']] = $text;
+            }
+        }
+        return $cells;
+    };
+
     foreach (array_slice(is_array($in['shoots'] ?? null) ? $in['shoots'] : [], 0, LIMIT_SHOOT_ROWS) as $row) {
         if (!is_array($row)) {
             continue;
         }
-        $out['shoots'][] = [
+        $shoot = [
             'date' => clean_date($row['date'] ?? ''),
             'description' => clean_text($row['description'] ?? '', 1500),
             'link' => clean_url($row['link'] ?? ''),
         ];
+        if ($cells = $cellsFor($row, 'shoots')) {
+            $shoot['cells'] = $cells;
+        }
+        $out['shoots'][] = $shoot;
     }
 
     foreach (array_slice(is_array($in['breakdown'] ?? null) ? $in['breakdown'] : [], 0, LIMIT_BREAKDOWN_ROWS) as $row) {
@@ -310,12 +350,16 @@ function normalize_report_data(array $in, array $allowedImageIds): array
                 $bullets[] = $text;
             }
         }
-        $out['breakdown'][] = [
+        $line = [
             'status' => in_array($status, BREAKDOWN_STATUSES, true) ? $status : 'IN PROGRESS',
             'title' => clean_line($row['title'] ?? '', 200),
             'bullets' => $bullets,
             'note' => clean_text($row['note'] ?? '', 1500),
         ];
+        if ($cells = $cellsFor($row, 'breakdown')) {
+            $line['cells'] = $cells;
+        }
+        $out['breakdown'][] = $line;
     }
 
     // Exact-copy designs keep their page edits here (see app/layouts.php).

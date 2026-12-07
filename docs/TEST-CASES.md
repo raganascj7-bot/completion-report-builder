@@ -166,3 +166,45 @@ email invitations and sharing (tables below).
 | TC-EXP-quality | Pages rendered at scale 2 | Pass |
 | TC-EXP-05 | Clear message when the PDF tools cannot load | Pass |
 | JS | No JavaScript errors during the run | Pass |
+
+
+## Automated checks — sign-in branding (request 6)
+
+Run on SQLite with PHP's built-in server and headless Chrome. **Not yet run on MySQL or the live host.**
+
+| Test id | Check | Result |
+| --- | --- | --- |
+| TC-BRD-01 | Fresh install, nothing customised: sign-in page is the original JT page, no extra style tag | Pass |
+| TC-BRD-02 | Setup with branding: logo, colours, name, tagline saved; sign-in page, favicon and top bar use them | Pass |
+| TC-BRD-03 | Setup with a too-light main colour is refused and **no Admin is created** | Pass |
+| TC-BRD-04 | Accent too close to the main colour is refused | Pass |
+| TC-BRD-05 | Invalid colour text (e.g. a style-breaking string) is refused | Pass |
+| TC-BRD-06 | `<script>` in name or tagline is shown as text, not run | Pass |
+| TC-BRD-07 | A PHP file renamed to .png is refused | Pass |
+| TC-BRD-08 | Branding endpoint without CSRF token, or signed out, is refused | Pass |
+| TC-BRD-09 | Logo endpoint works signed out, answers 304 for an unchanged logo, 404 when none | Pass |
+| TC-BRD-10 | Remove logo deletes the file; reset restores the JT look and deletes the file | Pass |
+| TC-BRD-11 | Settings page: upload logo, change colours, live preview, save; no console errors | Pass |
+
+Manual: confirm an **Editor** cannot call `api/branding.php` (expect 403), and run migration 003 on a copy of the real database first.
+
+## Automated checks — tables, pages, required sections, text styles (requests 2–4)
+Run on PHP's built-in server with SQLite and Chrome (Playwright). MySQL, Firefox, Safari and touch were not tested.
+
+| # | Check | Result |
+|---|-------|--------|
+| 1 | Table helpers (add/delete row/column, widths, split, header repeat) — 17 unit checks | Pass |
+| 2 | Server normalisation of tables, styles, extra columns, required pages — 17 PHP checks | Pass |
+| 3 | Required page shows its pill; Remove is disabled | Pass |
+| 4 | + Add a blank page inserts a page after the open one | Pass |
+| 5 | + Table adds a table; 55 rows added → continuation page created, header repeated, nothing past the page bottom | Pass |
+| 6 | Deleting rows pulls them back and removes the empty continuation page | Pass |
+| 7 | Typing in a table cell keeps focus; text shows on the page | Pass |
+| 8 | Add/delete column; double-click a cell jumps to its input | Pass |
+| 9 | Text style: size, italic, reset to template | Pass |
+| 10 | Table survives Save + reload | Pass |
+| 11 | Hostile save: missing required page restored; optional page stays removed; rows capped 80, columns 10, width 794; bad `cont` cleared; extra columns capped 4; cells for unknown columns dropped | Pass |
+| 12 | Shoot log / Scope breakdown: add column, name it, cell shows in preview; 4-column limit; delete column | Pass |
+| 13 | No browser console errors in any of the above | Pass |
+
+Still to check by hand: PDF export of a multi-table report, a real uploaded PDF template (tests used a 3-page synthetic copy), very long cell text, MySQL.

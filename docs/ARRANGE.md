@@ -13,3 +13,31 @@
 Both are validated on the server (`normalize_report_geo`, `normalize_report_extras`, `normalize_report_arrange`) and print in the PDF export.
 Tested locally on SQLite with headless Chromium: move, resize, nudge, add, undo/redo, autosave, reload, PDF.
 Not yet tested: MySQL, a real uploaded PDF template, touch screens, Safari/Firefox.
+
+---
+
+# Tables, extra pages, required sections and text styles (requests 1–4)
+
+No database migration is needed for this part. Everything is stored inside the report's existing `data` JSON (and the template's `layout.json`), and reports saved before this build open unchanged.
+
+## Tables on exact-copy pages (request 2)
+- **+ Table** in the page toolbar adds a table (3 × 3, header row on). Move and resize it like any added item.
+- In the panel: add/delete a row or column anywhere (＋▴ ＋▾ ✕ beside each row, ＋◂ ▸＋ ✕ above each column), type in the cells, set each column's width in %, header on/off, text size, font, bold/italic, alignment, padding and colours. Double-click a cell on the page to jump to its box in the panel.
+- No merged cells (agreed with the client). Limits: 80 rows, 10 columns, enforced again on the server (`normalize_table_fields`).
+- The built-in design (Shoot log and Scope breakdown) can get up to 4 extra named columns each ("+ Add column" above the table). Existing rows keep working; extra columns are stored in `data.tableCols` and per-row `cells`.
+
+## Long content → more pages (request 3)
+- **Automatic:** a table with "Continue on a new page" ticked (the default) moves rows that would pass the bottom margin to a continuation table on the next page (a new blank page is created if needed). The header row is repeated. When rows are deleted and fit again, they are pulled back and an emptied continuation page is removed. Continuation tables are marked with `cont` = the id of the table they continue.
+- **Manual:** **+ Add a blank page** in the page list adds an empty page after the open one. Duplicate/move/remove work on it like any page.
+
+## Required sections (request 4)
+- Each template page has a **Required page** checkbox in the template review screen (default: ticked). In a report, a required page's only copy cannot be removed, and the texts that fill in from the report cannot be hidden. Copies, blank pages and non-required pages can be removed.
+- The server enforces this too (`enforce_required_pages`): a save that is missing a required page gets it back in its original place.
+
+## Text styling (request 4)
+- Select any text on an exact-copy page → **Text style**: size, font, bold, italic, alignment, colour. "Back to the template style" clears it. Stored per text in `page.styles`.
+
+## Known limits
+- Auto-flow measures the browser's layout, so a table is split by what Chrome shows; PDF export uses the same preview pages.
+- Rows are never split in the middle. A single row taller than a page is kept whole and clipped to the page edge.
+- The built-in design's own pages already paginate; this auto-flow is for tables you add to exact-copy pages.

@@ -40,6 +40,14 @@ if (array_key_exists('templateId', $body)) {
     }
     $templateId = $requested;
 }
+// Required pages of an exact-copy design always stay in the report.
+if (isset($data['layout']) && $templateId !== null) {
+    $designRow = template_by_id($templateId);
+    $designLayout = $designRow ? template_layout($designRow) : null;
+    if ($designLayout) {
+        $data['layout'] = enforce_required_pages($data['layout'], $designLayout);
+    }
+}
 $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $time = now();
 

@@ -20,6 +20,16 @@ import { esc, safeUrl } from '../lib/dom.js';
 import { MONTHS } from './format.js';
 
 export const PAGE_WIDTH = 794;
+export const BLANK_SRC = -1;
+
+/** The template side of a blank page: an empty A4 sheet that belongs to no template page. */
+export const BLANK_TEMPLATE_PAGE = Object.freeze({
+    width: 794, height: 1123, name: 'Blank page', blank: true, required: false,
+    texts: Object.freeze([]), images: Object.freeze([]), links: Object.freeze([]),
+});
+
+/** The template page a report page copies (or the blank sheet for src = -1). */
+export const templatePageFor = (layout, reportPage) => (reportPage?.src === BLANK_SRC ? BLANK_TEMPLATE_PAGE : layout.pages[reportPage?.src]);
 
 /* ---------- Fonts ---------- */
 
@@ -302,12 +312,18 @@ function textHtml(text, reportPage, state, options) {
     const geo = reportPage?.geo?.[text.id];   // moved or resized by the person: that box wins
     const resized = geo && (Math.abs(geo.w - text.boxW) > 0.6 || Math.abs(geo.h - text.h) > 0.6);
     const maxH = geo ? (resized ? geo.h : Math.max(geo.h, Math.min(text.maxH, options.pageHeight - geo.y - 10))) : text.maxH;
+    // Style changes made on this page (font, size, colour…) sit on top of what the template had.
+    const look = reportPage?.styles?.[text.id] ?? {};
+    const size = Number.isFinite(look.size) ? look.size : text.size;
+    const lineHeight = text.lineHeight * (size / text.size);
+    const align = ['left', 'center', 'right'].includes(look.align) ? look.align : text.align;
+    const colour = /^#[0-9a-f]{6}$/i.test(look.color ?? '') ? look.color : text.color;
     const style = [
         `left:${geo ? geo.x : wide ? text.freeX : text.boxX}px`, `top:${geo ? geo.y : text.y}px`,
         `width:${geo ? geo.w : wide ? text.freeW : text.boxW}px`, resized ? `height:${geo.h}px` : '',
-        `font:${fontCss(text.font, text.weight, text.italic, text.size)}`, `line-height:${text.lineHeight}px`,
-        `color:${text.color}`, `text-align:${text.align}`,
-        text.letterSpacing ? `letter-spacing:${text.letterSpacing}px` : '',
+        `font:${fontCss(look.font ?? text.font, look.weight ?? text.weight, look.italic ?? text.italic, size)}`, `line-height:${lineHeight}px`,
+        `color:${colour}`, `text-align:${align}`,
+        text.letterSpacing ? `letter-spacing:${text.letterSpacing * (size / text.size)}px` : '',
         // Mixed texts keep the original's line breaks ("Completion date: …" stays one line).
         `white-space:${exact || source === 'pattern' ? 'pre' : 'pre-wrap'}`,
         // Report values (a month, a name) never break inside a word; typed text may (long links).
@@ -336,6 +352,37 @@ function imageHtml(image, reportPage, state, options) {
     return `<img class="lt-img" data-el="${image.id}" src="${esc(options.asset(image.id))}" alt="" style="${box}">`;
 }
 
+/**
+ * A table the person added (kind 'table'): rows × columns of text. The box gives its left, top and width;
+ * its height is a minimum, so the table grows by itself when a cell has more text.
+ */
+function tableHtml(item, num, color) {
+    const rows = Array.isArray(item.rows) && item.rows.length ? item.rows : [['']];
+    const cols = Math.max(1, ...rows.map((row) => (Array.isArray(row) ? row.length : 0)));
+    const widths = Array.isArray(item.colW) && item.colW.length === cols ? item.colW : Array(cols).fill(1 / cols);
+    const pad = Math.max(0, num(item.pad));
+    const border = color(item.border);
+    const borderW = Math.max(0, num(item.borderW));
+    const size = num(item.size) || 14;
+    const align = ['left', 'center', 'right'].includes(item.align) ? item.align : 'left';
+    const header = item.header !== false;
+    const font = fontCss(item.font, num(item.weight) || 400, item.italic === true, size);
+    const cellBorder = border && borderW ? `border:${borderW}px solid ${border};` : '';
+    const body = `font:${font};color:${color(item.color) || '#111111'};text-align:${align};${cellBorder}padding:${pad}px;${color(item.fill) ? `background:${color(item.fill)};` : ''}`;
+    const head = `font:${fontCss(item.font, 700, false, size)};color:${color(item.headerColor) || '#ffffff'};text-align:${align};${cellBorder}padding:${pad}px;${color(item.headerFill) ? `background:${color(item.headerFill)};` : ''}`;
+    const cell = (tag, value, r, c, style) => `<${tag} data-r="${r}" data-c="${c}" style="${esc(style)}">${esc(value ?? '')}</${tag}>`;
+    const trs = rows.map((row, r) => {
+        const isHead = header && r === 0;
+        const cells = Array.from({ length: cols }, (_, c) => cell(isHead ? 'th' : 'td', row?.[c], r, c, isHead ? head : body)).join('');
+        return `<tr>${cells}</tr>`;
+    }).join('');
+    const colgroup = widths.map((w) => `<col style="width:${(Math.max(0.05, num(w)) * 100).toFixed(3)}%">`).join('');
+    const box = `left:${num(item.x)}px;top:${num(item.y)}px;width:${num(item.w)}px`;
+    return `<div class="lt-table lt-extra" data-el="${esc(item.id)}" data-cols="${cols}" data-rows="${rows.length}" style="${esc(box)}">`
+        + `<table style="width:100%;height:${num(item.h)}px;border-collapse:collapse;table-layout:fixed;line-height:1.3;">`
+        + `<colgroup>${colgroup}</colgroup><tbody>${trs}</tbody></table></div>`;
+}
+
 /** A text box or shape the person added on a page (report data, page.extras[]). */
 export function extraHtml(item) {
     const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -344,6 +391,7 @@ export function extraHtml(item) {
     const fill = color(item.fill);
     const border = color(item.border);
     const borderW = Math.max(0, num(item.borderW));
+    if (item.kind === 'table') return tableHtml(item, num, color);
     if (item.kind === 'text') {
         const href = item.link ? safeUrl(item.link) : '';
         const style = [
@@ -379,7 +427,7 @@ export function layoutPageHtml(templatePage, reportPage, state, options) {
     options = { ...options, pageHeight: templatePage.height };
     const extras = (reportPage?.extras ?? []).map((item) => extraHtml(item)).join('');
     return `<div class="report-page lt-page${options.editing ? ' lt-editing' : ''}" data-lt-page="${esc(options.pageId ?? '')}" style="height:${templatePage.height}px" aria-label="${esc(options.label ?? 'Page')}">`
-        + `<img class="lt-bg" src="${esc(options.asset('bg'))}" alt="">${images}${texts}${extras}${links}</div>`;
+        + `${templatePage.blank ? '' : `<img class="lt-bg" src="${esc(options.asset('bg'))}" alt="">`}${images}${texts}${extras}${links}</div>`;
 }
 
 /**
@@ -449,14 +497,14 @@ export const newPageId = () => `p${Date.now().toString(36)}${(seq += 1).toString
 
 /** A fresh report layout: one page per template page, nothing changed yet. */
 export function freshReportLayout(layout, templateId = null) {
-    return { templateId, pages: layout.pages.map((_, index) => ({ id: newPageId(), src: index, texts: {}, images: {}, links: {}, hidden: [], geo: {}, extras: [] })) };
+    return { templateId, pages: layout.pages.map((_, index) => ({ id: newPageId(), src: index, texts: {}, images: {}, links: {}, hidden: [], geo: {}, styles: {}, extras: [] })) };
 }
 
 /** Template pages whose picture slots are still empty, as names for a warning. */
 export function emptySlots(layout, reportLayout, names) {
     const missing = [];
     (reportLayout?.pages ?? []).forEach((page, index) => {
-        const template = layout.pages[page.src];
+        const template = templatePageFor(layout, page);
         if (!template) return;
         const hidden = new Set(page.hidden ?? []);
         const empty = template.images.filter((image) => image.role === 'slot' && !hidden.has(image.id) && !page.images?.[image.id]?.imageId);

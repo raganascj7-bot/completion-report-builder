@@ -26,8 +26,11 @@ const LAYOUT_FIELDS = [
     'contactNumber', 'contactEmail', 'website', 'location',
 ];
 const LAYOUT_IMAGE_ROLES = ['fixed', 'keep', 'slot'];
-const LAYOUT_EXTRA_KINDS = ['text', 'rect', 'ellipse'];
+const LAYOUT_EXTRA_KINDS = ['text', 'rect', 'ellipse', 'table'];
 const LAYOUT_MAX_EXTRAS = 60;
+const LAYOUT_BLANK_SRC = -1;          // a report page with no template page behind it (a blank page)
+const LAYOUT_TABLE_MAX_ROWS = 80;
+const LAYOUT_TABLE_MAX_COLS = 10;
 const LAYOUT_TOKEN = '/\{([a-zA-Z]+)(?::(?:upper|lower|title))?(?:@(?:long|short|numeric))?\}/';
 
 function layout_number(mixed $value, float $min, float $max, float $default = 0.0): float
@@ -169,6 +172,8 @@ function normalize_layout(mixed $in): array
             'width' => 794,
             'height' => $height,
             'name' => clean_line($page['name'] ?? '', 80),
+            // Required pages stay in every report (a copy may be removed, the last one may not).
+            'required' => ($page['required'] ?? true) !== false,
             'bg' => ($page['bg'] ?? '') === 'jpg' ? 'jpg' : 'png',
             'texts' => $texts,
             'images' => $images,
@@ -245,6 +250,97 @@ function normalize_report_geo(mixed $in): array
     return $geo;
 }
 
+/**
+ * The table part of an added item: cells (rows × columns of text), column widths as shares of 1,
+ * header styling, and the link between a table and its continuation on the next page.
+ */
+function normalize_table_fields(array $item): array
+{
+    $rows = [];
+    $cols = 1;
+    foreach (array_slice(is_array($item['rows'] ?? null) ? $item['rows'] : [], 0, LAYOUT_TABLE_MAX_ROWS) as $row) {
+        $row = is_object($row) ? (array) $row : $row;
+        if (!is_array($row)) {
+            continue;
+        }
+        $cells = array_slice(array_values($row), 0, LAYOUT_TABLE_MAX_COLS);
+        $cols = max($cols, count($cells));
+        $rows[] = $cells;
+    }
+    if (!$rows) {
+        $rows = [['']];
+    }
+    foreach ($rows as &$row) {
+        $row = array_map(static fn($cell) => clean_text($cell, 500), $row);
+        while (count($row) < $cols) {
+            $row[] = '';
+        }
+    }
+    unset($row);
+
+    $widths = array_values(is_array($item['colW'] ?? null) ? $item['colW'] : []);
+    $valid = count($widths) === $cols;
+    foreach ($widths as $width) {
+        $valid = $valid && is_numeric($width) && (float) $width > 0;
+    }
+    if (!$valid) {
+        $widths = array_fill(0, $cols, 1 / $cols);
+    }
+    $widths = array_map(static fn($width) => max(0.05, (float) $width), $widths);
+    $sum = array_sum($widths);
+    $widths = array_map(static fn($width) => round($width / $sum, 4), $widths);
+
+    return [
+        'rows' => $rows,
+        'colW' => $widths,
+        'header' => ($item['header'] ?? true) !== false,
+        'headerFill' => layout_optional_color($item['headerFill'] ?? '#1f2937'),
+        'headerColor' => layout_color($item['headerColor'] ?? '#ffffff'),
+        'pad' => layout_number($item['pad'] ?? 8, 0, 40, 8),
+        'flow' => ($item['flow'] ?? true) !== false,
+        'cont' => is_string($item['cont'] ?? null) && preg_match('/^x[a-z0-9]{1,12}$/', $item['cont']) ? $item['cont'] : '',
+    ];
+}
+
+/**
+ * Text style changes on template texts: { textId: {font?, size?, weight?, italic?, color?, align?} }.
+ * Only what the person changed is stored; the template itself never changes.
+ */
+function normalize_report_styles(mixed $in): array
+{
+    $in = is_object($in) ? (array) $in : $in;
+    $styles = [];
+    foreach (array_slice(is_array($in) ? $in : [], 0, 400, true) as $key => $style) {
+        $style = is_object($style) ? (array) $style : $style;
+        if (!is_string($key) || !preg_match('/^t\d{1,6}$/', $key) || !is_array($style)) {
+            continue;
+        }
+        $clean = [];
+        if (in_array($style['font'] ?? '', LAYOUT_FONTS, true)) {
+            $clean['font'] = $style['font'];
+        }
+        if (isset($style['size']) && is_numeric($style['size'])) {
+            $clean['size'] = layout_number($style['size'], 6, 200, 16);
+        }
+        if (isset($style['weight']) && is_numeric($style['weight'])) {
+            $clean['weight'] = ((int) round(layout_number($style['weight'], 100, 900, 400) / 100)) * 100;
+        }
+        if (isset($style['italic']) && is_bool($style['italic'])) {
+            $clean['italic'] = $style['italic'];
+        }
+        if (isset($style['color']) && is_string($style['color']) && preg_match('/^#[0-9a-f]{6}$/i', $style['color'])) {
+            $clean['color'] = strtolower($style['color']);
+        }
+        if (in_array($style['align'] ?? '', ['left', 'center', 'right'], true)) {
+            $clean['align'] = $style['align'];
+        }
+        if ($clean) {
+            $styles[$key] = $clean;
+        }
+    }
+    return $styles;
+}
+
 /** Text boxes and shapes added on a page by the person: [{id, kind, x, y, w, h, ...}]. */
 function normalize_report_extras(mixed $in): array
 {
@@ -261,12 +357,14 @@ function normalize_report_extras(mixed $in): array
         }
         $seen[$id] = true;
         $kind = in_array($item['kind'] ?? '', LAYOUT_EXTRA_KINDS, true) ? $item['kind'] : 'text';
-        $extras[] = [
+        $tableFields = $kind === 'table' ? normalize_table_fields($item) : [];
+        $extras[] = $tableFields + [
             'id' => $id,
             'kind' => $kind,
-            'x' => layout_number($item['x'] ?? 0, -300, 1100),
-            'y' => layout_number($item['y'] ?? 0, -300, 2600),
-            'w' => layout_number($item['w'] ?? 100, 4, 1400, 100),
+            // Tables stay on the page (shapes and text may bleed past the edge on purpose).
+            'x' => layout_number($item['x'] ?? 0, $kind === 'table' ? 0 : -300, $kind === 'table' ? 700 : 1100),
+            'y' => layout_number($item['y'] ?? 0, $kind === 'table' ? 0 : -300, 2600),
+            'w' => layout_number($item['w'] ?? 100, 4, $kind === 'table' ? 794 : 1400, 100),
             'h' => layout_number($item['h'] ?? 40, 4, 2800, 40),
             'text' => $kind === 'text' ? clean_text($item['text'] ?? '', 3000) : '',
             'font' => in_array($item['font'] ?? '', LAYOUT_FONTS, true) ? $item['font'] : 'sans',
@@ -301,7 +399,7 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
         if (!is_array($page)) {
             continue;
         }
-        foreach (['texts', 'images', 'links', 'geo'] as $part) {
+        foreach (['texts', 'images', 'links', 'geo', 'styles'] as $part) {
             if (isset($page[$part]) && is_object($page[$part])) {
                 $page[$part] = (array) $page[$part];
             }
@@ -312,7 +410,7 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
         }
         $ids[$id] = true;
         $src = filter_var($page['src'] ?? null, FILTER_VALIDATE_INT);
-        if ($src === false || $src < 0 || $src >= ($pageCount ?? LAYOUT_MAX_PAGES)) {
+        if ($src === false || $src < LAYOUT_BLANK_SRC || $src >= ($pageCount ?? LAYOUT_MAX_PAGES)) {
             continue;
         }
         $texts = [];
@@ -347,6 +445,7 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
             'texts' => (object) $texts, 'images' => (object) $images, 'links' => (object) $links,
             'hidden' => array_values(array_unique($hidden)),
             'geo' => (object) normalize_report_geo($page['geo'] ?? null),
+            'styles' => (object) normalize_report_styles($page['styles'] ?? null),
             'extras' => normalize_report_extras($page['extras'] ?? null),
         ];
     }
@@ -354,12 +453,45 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
     return ['templateId' => $templateId === false ? null : $templateId, 'pages' => $pages];
 }
 
+/**
+ * Keeps the report's required structure: every template page marked required must appear at least once.
+ * A missing one comes back as a fresh page, in its original place among the report's pages.
+ * Called on every save, so even a hand-made request cannot remove a required page.
+ */
+function enforce_required_pages(?array $reportLayout, ?array $templateLayout): ?array
+{
+    if (!$reportLayout || !$templateLayout) {
+        return $reportLayout;
+    }
+    $present = [];
+    foreach ($reportLayout['pages'] as $page) {
+        $present[(int) $page['src']] = true;
+    }
+    foreach ($templateLayout['pages'] as $index => $templatePage) {
+        if (($templatePage['required'] ?? true) === false || isset($present[$index])) {
+            continue;
+        }
+        $at = 0;
+        foreach ($reportLayout['pages'] as $position => $page) {
+            if ((int) $page['src'] >= 0 && (int) $page['src'] < $index) {
+                $at = $position + 1;
+            }
+        }
+        array_splice($reportLayout['pages'], $at, 0, [[
+            'id' => 'p' . random_token(5), 'src' => $index, 'texts' => (object) [], 'images' => (object) [], 'links' => (object) [],
+            'hidden' => [], 'geo' => (object) [], 'styles' => (object) [], 'extras' => [],
+        ]]);
+        $present[$index] = true;
+    }
+    return $reportLayout;
+}
+
 /** Report pages for a new report: one per template page, nothing changed yet. */
 function fresh_report_layout(array $templateLayout, ?int $templateId = null): array
 {
     $pages = [];
     foreach (array_keys($templateLayout['pages']) as $index) {
-        $pages[] = ['id' => 'p' . random_token(5), 'src' => $index, 'texts' => (object) [], 'images' => (object) [], 'links' => (object) [], 'hidden' => [], 'geo' => (object) [], 'extras' => []];
+        $pages[] = ['id' => 'p' . random_token(5), 'src' => $index, 'texts' => (object) [], 'images' => (object) [], 'links' => (object) [], 'hidden' => [], 'geo' => (object) [], 'styles' => (object) [], 'extras' => []];
     }
     return ['templateId' => $templateId, 'pages' => $pages];
 }
@@ -394,6 +526,7 @@ function duplicate_report_layout(?array $layout, ?array $template): ?array
         $page['texts'] = (object) (array) $page['texts'];
         $page['links'] = (object) (array) $page['links'];
         $page['geo'] = (object) (array) ($page['geo'] ?? []);
+        $page['styles'] = (object) (array) ($page['styles'] ?? []);
         $page['extras'] = array_values((array) ($page['extras'] ?? []));
     }
     unset($page);
@@ -416,6 +549,11 @@ function apply_layout_labels(array $layout, mixed $labels): array
         $page = &$layout['pages'][$index];
         if (is_string($entry['name'] ?? null) && trim($entry['name']) !== '') {
             $page['name'] = clean_line($entry['name'], 80);
+        }
+        if (array_key_exists('required', $entry)) {
+            $required = $entry['required'] !== false && $entry['required'] !== 0 && $entry['required'] !== '0';
+            $changes += ($page['required'] ?? true) !== $required ? 1 : 0;
+            $page['required'] = $required;
         }
         $texts = is_array($entry['texts'] ?? null) ? $entry['texts'] : [];
         foreach ($page['texts'] as &$text) {

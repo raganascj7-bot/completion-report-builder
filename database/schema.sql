@@ -122,6 +122,13 @@ CREATE TABLE IF NOT EXISTS agency_settings (
     location            VARCHAR(200) NOT NULL DEFAULT '',
     cover_image_file    VARCHAR(80) NULL,
     office_image_file   VARCHAR(80) NULL,
+    -- Login and app branding. brand_customized = 0 keeps the original JT look.
+    brand_customized    TINYINT(1) NOT NULL DEFAULT 0,
+    brand_primary       CHAR(7) NULL,
+    brand_accent        CHAR(7) NULL,
+    brand_name          VARCHAR(80) NULL,
+    brand_tagline       VARCHAR(200) NULL,
+    brand_logo_file     VARCHAR(80) NULL,
     default_template_id INT UNSIGNED NULL,
     updated_by          INT UNSIGNED NULL,
     updated_at          DATETIME NULL

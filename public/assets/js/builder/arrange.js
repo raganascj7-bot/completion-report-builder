@@ -224,7 +224,10 @@ function onPointerCancel() {
 
 /* ---------- Writing changes ---------- */
 
-const snapshotOf = (page) => JSON.stringify({ geo: page.geo ?? {}, extras: page.extras ?? [], hidden: page.hidden ?? [] });
+const snapshotOf = (page) => JSON.stringify({ geo: page.geo ?? {}, extras: page.extras ?? [], hidden: page.hidden ?? [], styles: page.styles ?? {} });
+
+/** Remembers the page as it is now, so the next change can be undone. */
+export const recordUndo = (page) => pushUndo(page);
 
 function pushUndo(page, snap = snapshotOf(page)) {
     undoStack.push({ pageId: page.id, snap });
@@ -275,12 +278,18 @@ export function hasMoved(page, id) {
 }
 
 let extraSeq = 0;
-const newExtraId = () => `x${Date.now().toString(36)}${(extraSeq += 1).toString(36)}`;
+export const newExtraId = () => `x${Date.now().toString(36)}${(extraSeq += 1).toString(36)}`;
 
 const EXTRA_DEFAULTS = {
     text: { w: 280, h: 64, text: 'Type your text', font: 'sans', size: 24, weight: 400, italic: false, color: '#111111', align: 'left', fill: '', border: '', borderW: 0, radius: 0 },
     rect: { w: 220, h: 130, text: '', font: 'sans', size: 16, weight: 400, italic: false, color: '#111111', align: 'left', fill: '#e8ecff', border: '', borderW: 0, radius: 8 },
     ellipse: { w: 160, h: 160, text: '', font: 'sans', size: 16, weight: 400, italic: false, color: '#111111', align: 'left', fill: '#e8ecff', border: '', borderW: 0, radius: 0 },
+    table: {
+        w: 520, h: 120, text: '', font: 'sans', size: 14, weight: 400, italic: false, color: '#111111', align: 'left',
+        fill: '', border: '#cbd5e1', borderW: 1, radius: 0,
+        rows: [['Column 1', 'Column 2', 'Column 3'], ['', '', ''], ['', '', '']], colW: [1 / 3, 1 / 3, 1 / 3],
+        header: true, headerFill: '#1f2937', headerColor: '#ffffff', pad: 8, flow: true, cont: '',
+    },
 };
 
 /** Adds a text box or shape in the middle of the page. Returns its id. */
@@ -292,7 +301,7 @@ export function addExtra(page, kind, pageHeight) {
     const base = EXTRA_DEFAULTS[kind] ?? EXTRA_DEFAULTS.text;
     const offset = ((page.extras?.length ?? 0) % 6) * 14;
     const item = {
-        id: newExtraId(), kind, ...base, link: '',
+        id: newExtraId(), kind, ...structuredClone(base), link: '',
         x: round1((PAGE_W - base.w) / 2 + offset), y: round1((pageHeight - base.h) / 2 + offset),
     };
     pushUndo(page);
@@ -311,7 +320,7 @@ export function duplicateExtra(page, id) {
     const source = page.extras?.find((item) => item.id === id);
     if (!source || page.extras.length >= 60) return null;
     pushUndo(page);
-    const copy = { ...source, id: newExtraId(), x: round1(source.x + 16), y: round1(source.y + 16) };
+    const copy = { ...structuredClone(source), id: newExtraId(), x: round1(source.x + 16), y: round1(source.y + 16), cont: '' };
     page.extras = [...page.extras, copy];
     change({ structural: true });
     return copy.id;
@@ -347,6 +356,7 @@ function restore(page, snap) {
     page.geo = state.geo;
     page.extras = state.extras;
     page.hidden = state.hidden;
+    page.styles = state.styles ?? {};
     change({ structural: true });
 }
 

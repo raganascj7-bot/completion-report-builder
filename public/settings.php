@@ -6,6 +6,7 @@ require __DIR__ . '/../app/bootstrap.php';
 
 require_admin();
 $settings = agency_settings();
+$brand = brand();
 $aiThisMonth = db_one(
     'SELECT COUNT(*) AS requests, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens
      FROM ai_usage WHERE created_at >= ?',
@@ -57,6 +58,61 @@ page_top('Agency settings', 'settings');
         <p class="form-error" data-form-error hidden></p>
         <div><button type="submit" class="btn btn-primary">Save settings</button></div>
     </form>
+
+    <section class="card" id="brandCard">
+        <h2>Sign-in page and app branding</h2>
+        <p class="muted small">Your logo, colours and wording for the sign-in page and the app. Report pages are not affected: they use the report design.</p>
+        <div class="brand-grid">
+            <div class="stack">
+                <div>
+                    <strong class="small">Logo</strong>
+                    <div class="brand-logo-row">
+                        <div class="brand-logo-frame">
+                            <img id="brandLogoImg" alt="Your logo" src="<?= $brand['logo'] !== null ? e(brand_logo_url()) : '' ?>"<?= $brand['logo'] !== null ? '' : ' hidden' ?>>
+                            <span class="muted small" id="brandLogoEmpty"<?= $brand['logo'] !== null ? ' hidden' : '' ?>>Original</span>
+                        </div>
+                        <label class="btn btn-secondary btn-sm file-button">Choose logo
+                            <input type="file" accept="image/jpeg,image/png,image/webp" id="brandLogoInput">
+                        </label>
+                        <button type="button" class="btn btn-ghost btn-sm" id="brandLogoRemove"<?= $brand['logo'] !== null ? '' : ' hidden' ?>>Remove logo</button>
+                    </div>
+                    <p class="muted small">PNG, JPG or WebP, under 2 MB. A transparent PNG works best.</p>
+                </div>
+                <form id="brandForm" class="stack" novalidate>
+                    <div class="brand-colors">
+                        <label class="brand-color">Main colour
+                            <input type="color" name="brand_primary" value="<?= e($brand['primary']) ?>">
+                            <code data-hex-for="brand_primary"><?= e($brand['primary']) ?></code>
+                        </label>
+                        <label class="brand-color">Accent colour
+                            <input type="color" name="brand_accent" value="<?= e($brand['accent']) ?>">
+                            <code data-hex-for="brand_accent"><?= e($brand['accent']) ?></code>
+                        </label>
+                    </div>
+                    <label>Name beside the logo <span class="hint">up to 3 lines, leave empty for none</span>
+                        <textarea name="brand_name" rows="3" maxlength="100"><?= e($brand['name']) ?></textarea>
+                    </label>
+                    <label>Tagline under the title
+                        <input type="text" name="brand_tagline" maxlength="200" value="<?= e($brand['tagline']) ?>">
+                    </label>
+                    <p class="form-error" data-form-error hidden></p>
+                    <div class="card-row">
+                        <button type="submit" class="btn btn-primary">Save branding</button>
+                        <button type="button" class="btn btn-ghost" id="brandReset">Back to the original look</button>
+                    </div>
+                </form>
+            </div>
+            <div class="brand-preview" aria-label="Preview of the sign-in page">
+                <div class="brand-preview-hero" id="bpHero">
+                    <div class="bp-logo"><span class="bp-chip" id="bpChip"></span><span id="bpName"></span></div>
+                    <div class="bp-title">Completion<br>Report <span id="bpLime">Builder</span></div>
+                    <div class="bp-tag" id="bpTag"></div>
+                    <div class="bp-arc" id="bpArc"></div>
+                </div>
+                <div class="brand-preview-foot"><span class="bp-btn" id="bpBtn">Sign in</span><span class="muted">Preview</span></div>
+            </div>
+        </div>
+    </section>
 
     <section class="card">
         <h2>Default photos</h2>

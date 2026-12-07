@@ -25,6 +25,7 @@ require APP_ROOT . '/app/layouts.php';
 require APP_ROOT . '/app/shares.php';
 require APP_ROOT . '/app/mailer.php';
 require APP_ROOT . '/app/openai.php';
+require APP_ROOT . '/app/branding.php';
 require APP_ROOT . '/app/views/layout.php';
 
 date_default_timezone_set((string) config('APP_TIMEZONE', 'Asia/Manila'));

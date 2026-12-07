@@ -10,7 +10,7 @@
  * Image sizes are computed here in pixels (no CSS object-fit) because the
  * PDF renderer, html2canvas, does not support object-fit.
  */
-import { layoutPageHtml, prepareLayout, emptySlots } from './layout-render.js';
+import { layoutPageHtml, prepareLayout, emptySlots, templatePageFor } from './layout-render.js';
 import { esc, safeUrl } from '../lib/dom.js';
 import { dateUpper, dateLong, dateShort, monthName } from './format.js';
 import { completeTheme, themeMetrics, themeStyle, themeClasses, label } from './theme.js';
@@ -396,39 +396,56 @@ function tablePageTitle(ctx, text, index) {
         + `${index > 0 ? '<span class="rp-continued">(continued)</span>' : ''}</div>`;
 }
 
+/** Extra columns the person added to a built-in table, and the widths that make room for them. */
+function extraCols(ctx, table) {
+    return Array.isArray(ctx.data.tableCols?.[table]) ? ctx.data.tableCols[table] : [];
+}
+
+function colgroup(core, extra) {
+    if (!extra.length) return `<colgroup>${core.map((width) => `<col style="width:${width}%">`).join('')}</colgroup>`;
+    const share = Math.min(18, 40 / extra.length);
+    const scale = (100 - share * extra.length) / 100;
+    return `<colgroup>${core.map((width) => `<col style="width:${(width * scale).toFixed(2)}%">`).join('')}`
+        + `${extra.map(() => `<col style="width:${share.toFixed(2)}%">`).join('')}</colgroup>`;
+}
+
 function shootPages(ctx) {
     const { data, theme } = ctx;
+    const extra = extraCols(ctx, 'shoots');
     const rows = data.shoots
-        .filter((row) => row.date || row.description || row.link)
+        .filter((row) => row.date || row.description || row.link || Object.keys(row.cells ?? {}).length)
         .map((row) => {
             const url = safeUrl(row.link);
             return `<tr><td class="rp-center">${esc(dateShort(row.date))}</td>`
                 + `<td class="rp-desc">${esc(row.description)}</td>`
-                + `<td class="rp-link">${url ? `<a href="${esc(url)}" data-pdf-link>${esc(url)}</a>` : ''}</td></tr>`;
+                + `<td class="rp-link">${url ? `<a href="${esc(url)}" data-pdf-link>${esc(url)}</a>` : ''}</td>`
+                + `${extra.map((col) => `<td class="rp-desc">${esc(row.cells?.[col.id] ?? '')}</td>`).join('')}</tr>`;
         });
     const build = (chunk, index) => page(ctx, 'shoots', 'rp-table-page', `${header(ctx)}
         ${tablePageTitle(ctx, label(theme, 'shoots', ctx.month), index)}
         <div class="rp-table-wrap"><table class="rp-table">
-            <colgroup><col style="width:17%"><col style="width:50%"><col style="width:33%"></colgroup>
-            <thead><tr><th>${esc(label(theme, 'shootDate'))}</th><th>${esc(label(theme, 'shootDescription'))}</th><th>${esc(label(theme, 'shootLink'))}</th></tr></thead>
-            <tbody>${chunk ? chunk.join('') : '<tr><td colspan="3" class="rp-center">No content shoots recorded this month.</td></tr>'}</tbody>
+            ${colgroup([17, 50, 33], extra)}
+            <thead><tr><th>${esc(label(theme, 'shootDate'))}</th><th>${esc(label(theme, 'shootDescription'))}</th><th>${esc(label(theme, 'shootLink'))}</th>${extra.map((col) => `<th>${esc(col.title)}</th>`).join('')}</tr></thead>
+            <tbody>${chunk ? chunk.join('') : `<tr><td colspan="${3 + extra.length}" class="rp-center">No content shoots recorded this month.</td></tr>`}</tbody>
         </table></div>${footer(ctx)}`);
     return paginateRows(ctx, build, rows);
 }
 
 function breakdownPages(ctx) {
     const { data, theme } = ctx;
+    const extra = extraCols(ctx, 'breakdown');
     const rows = data.breakdown
-        .filter((row) => row.title || row.note || row.bullets.length)
+        .filter((row) => row.title || row.note || row.bullets.length || Object.keys(row.cells ?? {}).length)
         .map((row) => `<tr><td class="rp-status">${esc(row.status)}</td>`
             + `<td class="rp-scope"><b>${esc(row.title)}</b>${row.bullets.length ? `<ul>${row.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}</td>`
-            + `<td class="rp-note">${esc(row.note)}</td></tr>`);
+            + `<td class="rp-note">${esc(row.note)}</td>`
+            + `${extra.map((col) => `<td class="rp-note">${esc(row.cells?.[col.id] ?? '')}</td>`).join('')}</tr>`);
     const build = (chunk, index) => page(ctx, 'breakdown', 'rp-table-page', `${header(ctx)}
         ${tablePageTitle(ctx, label(theme, 'breakdown', ctx.month), index)}
         <div class="rp-table-wrap"><table class="rp-table">
-            <colgroup><col style="width:16%"><col style="width:44%"><col style="width:40%"></colgroup>
-            <thead><tr><th>${esc(label(theme, 'status'))}</th><th>${esc(label(theme, 'scope'))}</th><th>${esc(label(theme, 'note'))}</th></tr></thead>
-            <tbody>${chunk ? chunk.join('') : '<tr><td colspan="3" class="rp-center">No scope items yet.</td></tr>'}</tbody>
+            ${colgroup([16, 44, 40], extra)}
+            <thead><tr><th>${esc(label(theme, 'status'))}</th><th>${esc(label(theme, 'scope'))}</th><th>${esc(label(theme, 'note'))}</th>${extra.map((col) => `<th>${esc(col.title)}</th>`).join('')}</tr></thead>
+            <tbody>${chunk ? chunk.join('') : `<tr><td colspan="${3 + extra.length}" class="rp-center">No scope items yet.</td></tr>`}</tbody>
         </table></div>${footer(ctx)}`);
     return paginateRows(ctx, build, rows);
 }
@@ -515,7 +532,7 @@ export function layoutPages(state, { editing = false } = {}) {
     const layout = prepareLayout(state.design.layout);
     const fieldState = { data: state.data, meta: state.meta, images: state.images };
     return state.data.layout.pages.map((page, index) => {
-        const template = layout.pages[page.src];
+        const template = templatePageFor(layout, page);
         if (!template) return '';
         return layoutPageHtml(template, page, fieldState, {
             asset: (name) => `${state.design.assetBase}p${page.src + 1}-${name}`,
@@ -529,7 +546,8 @@ export function emptySections(data, state = null) {
         const layout = prepareLayout(state.design.layout);
         return emptySlots(layout, data.layout, (index) => {
             const page = data.layout.pages[index];
-            return `page ${index + 1}${layout.pages[page.src]?.name ? ` (${layout.pages[page.src].name})` : ''}`;
+            const name = templatePageFor(layout, page)?.name;
+            return `page ${index + 1}${name ? ` (${name})` : ''}`;
         });
     }
     const empty = [];

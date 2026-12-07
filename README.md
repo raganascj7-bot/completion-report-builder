@@ -53,7 +53,7 @@ completion-report-builder/
 ├── app/                     ← PHP the browser never loads directly
 │   ├── bootstrap.php        ← every page and endpoint starts here
 │   ├── config.php  db.php  auth.php  csrf.php  helpers.php
-│   ├── reports.php  images.php  openai.php  templates.php
+│   ├── reports.php  images.php  openai.php  templates.php  branding.php
 │   ├── layouts.php          ← exact-copy templates and their report pages
 │   ├── shares.php  mailer.php   ← sharing; email over SMTP (no libraries)
 │   └── views/  layout.php  error.php
@@ -196,7 +196,8 @@ pictures are sent.
 **Updating a database you already imported?** In phpMyAdmin select
 `jt_reports` → **Import**, once each, in order:
 `database/migrations/001-templates.sql` (skip if you already did it), then
-`database/migrations/002-exact-copy-invites-sharing.sql`.
+`database/migrations/002-exact-copy-invites-sharing.sql`, then
+`database/migrations/003-branding.sql` (sign-in page logo and colours).
 New installs don't need these; `schema.sql` already has everything.
 
 ### Exact-copy templates (Admin)
@@ -236,6 +237,23 @@ and takes the uploaded report's colours, fonts, headings and logo.
 
 Files live in `storage/templates/<id>/` (`layout.json`, page pictures,
 `source.pdf`; look-only templates also `palette.json`, `read.json`, `logo.png`).
+
+### Your own logo and colours (Admin)
+
+The sign-in page and the app's top bar can carry the agency's own logo, two
+colours, a name beside the logo and a tagline.
+
+- **First install:** the setup page has an optional *Your branding* box.
+- **Any time:** **Agency settings → Sign-in page and app branding**, with a live
+  preview. *Back to the original look* restores the JT Digital Marketing Services page.
+- Logo: PNG, JPG or WebP under 2 MB (a transparent PNG works best). It sits on a
+  white chip so it stays visible on any colour. SVG is not accepted, on purpose.
+- The main colour carries white text and is used for links, so the app refuses
+  colours that are too light (contrast below 4.5:1 against white). The accent
+  must stand out against the main colour (3:1).
+- Report pages are not recoloured: they use the report design.
+- The logo is served by `api/brand-logo.php` without a login, because nobody is
+  signed in on the sign-in page. It serves only that one file.
 
 ### Email: invitations and share notices
 

@@ -130,6 +130,8 @@ function renderControls() {
         </details>
         <details class="design-group" open><summary>This page</summary>
             <label>Page name <input type="text" maxlength="80" data-page-name value="${esc(currentPage().name)}" placeholder="e.g. Content calendar"></label>
+            <label class="arr-none"><input type="checkbox" data-page-required${currentPage().required !== false ? ' checked' : ''}> Required page — reports must keep it</label>
+            <p class="hint">Required pages can be edited but not deleted from a report. Untick this for a page people may remove.</p>
             <div class="layout-selection">${selectionHtml()}</div>
         </details>
         <p class="hint layout-legend"><span class="tag-field">Green</span> texts fill in from each report ·
@@ -208,6 +210,12 @@ controls.addEventListener('change', (event) => {
     }
 });
 
+controls.addEventListener('change', (event) => {
+    if (!event.target.matches('[data-page-required]')) return;
+    currentPage().required = event.target.checked;
+    markDirty();
+});
+
 controls.addEventListener('input', debounce((event) => {
     const page = currentPage();
     if (event.target.matches('[data-page-name]')) {
@@ -257,6 +265,7 @@ function labels() {
     return {
         pages: layout.pages.map((page) => ({
             name: page.name,
+            required: page.required !== false,
             texts: Object.fromEntries(page.texts.map((text) => [text.id, text.pattern ?? null])),
             images: Object.fromEntries(page.images.map((image) => [image.id, image.role])),
         })),

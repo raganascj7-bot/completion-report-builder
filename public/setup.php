@@ -49,13 +49,43 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !$problems) {
         $errors[] = $problem;
     }
 
+    // Optional branding. Check it before anything is saved, so one mistake loses nothing.
+    $wantsBrand = ($_POST['brand_enabled'] ?? '') === '1';
+    $brandClean = null;
+    $logo = null;
+    if ($wantsBrand && !$errors) {
+        try {
+            $brandClean = brand_clean_input($_POST);
+            if (!empty($_FILES['logo']['name'])) {
+                $logo = validate_image_upload($_FILES['logo']);
+                if ($logo['bytes'] > BRAND_MAX_LOGO_BYTES) {
+                    throw new InvalidArgumentException('Use a logo under 2 MB.');
+                }
+            }
+        } catch (InvalidArgumentException $error) {
+            $errors[] = $error->getMessage() . (!empty($_FILES['logo']['name']) ? ' (Choose the logo file again.)' : '');
+        }
+    }
+
     if (!$errors) {
         db_run(
             'INSERT INTO users (name, email, password_hash, role, is_active, must_change_password, created_at, updated_at)
              VALUES (?, ?, ?, ?, 1, 0, ?, ?)',
             [$values['name'], $values['email'], password_hash($password, PASSWORD_DEFAULT), 'admin', now(), now()]
         );
-        flash('success', 'Admin account created. Please sign in.');
+        $message = 'Admin account created. Please sign in.';
+        if ($brandClean) {
+            try {
+                brand_save($brandClean, null);
+                if ($logo) {
+                    brand_store_logo($logo, null);
+                }
+            } catch (Throwable $error) {
+                log_error('Setup could not save branding: ' . $error->getMessage());
+                $message = 'Admin account created, but the branding could not be saved. Add it later in Agency settings.';
+            }
+        }
+        flash('success', $message);
         redirect('login.php');
     }
 }
@@ -73,7 +103,7 @@ auth_page_top('First-time setup');
 <?php endforeach; ?>
 
 <?php if (!$problems): ?>
-<form method="post" class="stack" novalidate>
+<form method="post" class="stack" enctype="multipart/form-data" novalidate>
     <?= csrf_field() ?>
     <label>Full name
         <input type="text" name="name" maxlength="100" required value="<?= e($values['name']) ?>" autocomplete="name">
@@ -87,6 +117,30 @@ auth_page_top('First-time setup');
     <label>Repeat password
         <input type="password" name="password_confirm" required autocomplete="new-password">
     </label>
+    <fieldset class="card fieldset">
+        <legend>Your branding <span class="hint">optional</span></legend>
+        <div class="stack">
+            <label class="check-row"><input type="checkbox" name="brand_enabled" value="1"<?= ($_POST['brand_enabled'] ?? '') === '1' ? ' checked' : '' ?>>
+                Use my own logo and colours on the sign-in page (you can also do this later in Agency settings)</label>
+            <label>Logo <span class="hint">PNG, JPG or WebP, under 2 MB</span>
+                <input type="file" name="logo" accept="image/jpeg,image/png,image/webp">
+            </label>
+            <div class="brand-colors">
+                <label class="brand-color">Main colour
+                    <input type="color" name="brand_primary" value="<?= e($_POST['brand_primary'] ?? BRAND_DEFAULT_PRIMARY) ?>">
+                </label>
+                <label class="brand-color">Accent colour
+                    <input type="color" name="brand_accent" value="<?= e($_POST['brand_accent'] ?? BRAND_DEFAULT_ACCENT) ?>">
+                </label>
+            </div>
+            <label>Name beside the logo <span class="hint">up to 3 lines</span>
+                <textarea name="brand_name" rows="3" maxlength="100"><?= e($_POST['brand_name'] ?? '') ?></textarea>
+            </label>
+            <label>Tagline
+                <input type="text" name="brand_tagline" maxlength="200" value="<?= e($_POST['brand_tagline'] ?? '') ?>">
+            </label>
+        </div>
+    </fieldset>
     <button type="submit" class="btn btn-primary btn-block">Create Admin account</button>
 </form>
 <?php endif; ?>
