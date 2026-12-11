@@ -471,3 +471,11 @@ body.is-arranging .arr-block:hover { outline: 2px dashed rgba(53, 0, 255, .55); 
 .extra-cols { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 10px; }
 .extra-col { display: inline-flex; gap: 4px; align-items: center; }
 .extra-col input { width: 150px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+
+/* Floating toolbar over a selected table, and the in-place cell editor */
+.tbl-float { position: absolute; left: 0; bottom: calc(100% + 10 * var(--arr-px)); display: flex; gap: calc(4 * var(--arr-px)); padding: calc(4 * var(--arr-px)); background: #fff; border: var(--arr-px) solid var(--line-strong, #c9cfdb); border-radius: calc(8 * var(--arr-px)); box-shadow: 0 calc(4 * var(--arr-px)) calc(14 * var(--arr-px)) rgba(17, 24, 39, .18); pointer-events: auto; white-space: nowrap; }
+.tbl-float button { font: 600 calc(12 * var(--arr-px)) / 1 inherit; font-family: inherit; padding: calc(6 * var(--arr-px)) calc(10 * var(--arr-px)); border: var(--arr-px) solid var(--line, #dfe3ec); border-radius: calc(6 * var(--arr-px)); background: #f6f7fb; color: #111827; cursor: pointer; }
+.tbl-float button:hover { background: var(--jt-blue-tint, #e8ecff); border-color: var(--jt-blue, #3500ff); }
+.cell-editor { position: absolute; z-index: 30; box-sizing: border-box; margin: 0; padding: 2px 4px; border: 2px solid #3500ff; border-radius: 2px; background: #fff; color: #111; font-family: inherit; line-height: 1.25; resize: none; outline: none; box-shadow: 0 4px 14px rgba(53, 0, 255, .25); overflow: hidden; }
+.lt-editing .lt-table td, .lt-editing .lt-table th { cursor: cell; }
+.lt-nav-add { margin: 10px 12px 0; width: calc(100% - 24px); }

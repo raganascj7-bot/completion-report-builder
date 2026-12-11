@@ -297,6 +297,7 @@ function normalize_table_fields(array $item): array
         'headerFill' => layout_optional_color($item['headerFill'] ?? '#1f2937'),
         'headerColor' => layout_color($item['headerColor'] ?? '#ffffff'),
         'pad' => layout_number($item['pad'] ?? 8, 0, 40, 8),
+        'stripe' => layout_optional_color($item['stripe'] ?? ''),
         'flow' => ($item['flow'] ?? true) !== false,
         'cont' => is_string($item['cont'] ?? null) && preg_match('/^x[a-z0-9]{1,12}$/', $item['cont']) ? $item['cont'] : '',
     ];

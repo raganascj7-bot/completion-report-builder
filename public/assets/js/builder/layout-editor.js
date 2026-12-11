@@ -61,7 +61,7 @@ export function renderLayoutNav() {
             <span class="section-dot" aria-hidden="true">${empty ? index + 1 : '✓'}</span>
             <span>${esc(pageName(page, index))}${empty ? `<small class="muted"> · ${empty} picture${empty === 1 ? '' : 's'} to add</small>` : ''}</span>
         </button></li>`;
-    }).join('');
+    }).join('') + '<li><button type="button" class="btn btn-ghost btn-sm lt-nav-add" data-lt-nav-blank>+ Blank page</button></li>';
     $('#sectionProgress').textContent = `${done} of ${list.length} pages have all their pictures`;
 }
 
@@ -219,6 +219,7 @@ function tablePanel(page, item) {
         ${colorField('fill', 'Cell background', item.fill, true)}
         ${colorField('headerFill', 'Header background', item.headerFill, true)}
         ${colorField('headerColor', 'Header text', item.headerColor, false)}
+        ${colorField('stripe', 'Alternate rows', item.stripe, true)}
         ${colorField('border', 'Lines', item.border, true)}
         ${item.border ? `<label class="inline-select">Line width <input type="number" min="0" max="30" step="1" data-lt-extra="borderW" value="${item.borderW}" style="width:70px"></label>` : ''}
         ${boxFields(page, item.id)}
@@ -369,6 +370,95 @@ export function renderLayoutEditor() {
 }
 
 
+function addBlankPageAfterCurrent() {
+    const list = pages();
+    const blank = blankPage();
+    const at = list.findIndex((item) => item.id === current);
+    list.splice(at < 0 ? list.length : at + 1, 0, blank);
+    current = blank.id;
+    selected = null;
+    change({ structural: true });
+    scrollToPage(blank.id);
+}
+
+/* ---------- Typing straight into a table cell on the page ---------- */
+
+let activeCell = null;   // the table cell last clicked: { id, r, c }
+let cellEdit = null;     // the open in-place editor: { box, pageId, id, r, c }
+
+function closeCellEditor() {
+    const edit = cellEdit;
+    cellEdit = null;
+    edit?.box.remove();
+    return edit;
+}
+
+/** Puts a text box exactly over one table cell. Enter / Tab save and move on, Esc cancels. */
+function openCellEditor(pageId, id, r, c) {
+    closeCellEditor();
+    const pageElement = $(`.report-page[data-lt-page="${pageId}"]`, host.preview);
+    const page = pageById(pageId);
+    const item = page?.extras?.find((entry) => entry.id === id);
+    const cellElement = pageElement && $(`[data-el="${id}"] [data-r="${r}"][data-c="${c}"]`, pageElement);
+    if (!item || !cellElement) return false;
+    activeCell = { id, r, c };
+    const frame = pageElement.parentElement;
+    const rect = cellElement.getBoundingClientRect();
+    const frameRect = frame.getBoundingClientRect();
+    const zoom = pageElement.getBoundingClientRect().width / pageElement.offsetWidth || 1;
+    const box = document.createElement('textarea');
+    box.className = 'cell-editor';
+    box.rows = 1;
+    box.maxLength = 500;
+    box.value = item.rows[r]?.[c] ?? '';
+    box.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}`);
+    const head = item.header !== false && r === 0;
+    box.style.cssText = `left:${rect.left - frameRect.left}px;top:${rect.top - frameRect.top}px;width:${Math.max(rect.width, 60)}px;`
+        + `min-height:${rect.height}px;height:${rect.height}px;font-size:${(Number(item.size) || 14) * zoom}px;font-weight:${head ? 700 : 400};text-align:${item.align || 'left'};`;
+    frame.append(box);
+    cellEdit = { box, pageId, id, r, c };
+    box.focus();
+    box.select();
+    box.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); closeCellEditor(); return; }
+        if (event.key !== 'Enter' && event.key !== 'Tab') return;
+        event.preventDefault();
+        const cols = Tbl.columnCount(item);
+        let nr = r;
+        let nc = c;
+        if (event.key === 'Enter') nr = event.shiftKey ? r - 1 : r + 1;
+        else if (event.shiftKey) { nc = c - 1; if (nc < 0) { nc = cols - 1; nr = r - 1; } }
+        else { nc = c + 1; if (nc >= cols) { nc = 0; nr = r + 1; } }
+        commitCell({ next: nr >= 0 ? [nr, Math.max(0, nc)] : null });
+    });
+    box.addEventListener('blur', () => { if (cellEdit?.box === box) commitCell({}); });
+    return true;
+}
+
+/** Saves what was typed. With `next`, goes on to that cell (a new row is added when Tab/Enter runs past the end). */
+function commitCell({ next = null }) {
+    const edit = closeCellEditor();
+    if (!edit) return;
+    const page = pageById(edit.pageId);
+    const item = page?.extras?.find((entry) => entry.id === edit.id);
+    if (!item) return;
+    const value = edit.box.value.replace(/\s*\n\s*/g, ' ').slice(0, 500);
+    let patch = (value !== (item.rows[edit.r]?.[edit.c] ?? '') ? Tbl.setCell(item, edit.r, edit.c, value) : null) ?? {};
+    let target = next;
+    if (next && next[0] >= item.rows.length) {
+        const grown = Tbl.addRow({ ...item, ...patch }, item.rows.length);
+        if (grown) patch = { ...patch, ...grown }; else target = null;
+    }
+    if (Object.keys(patch).length) updateExtra(page, edit.id, patch, { undoable: true });
+    scheduleFlow();
+    if (target) {
+        const [nr, nc] = target;
+        // The page is redrawn straight away, so the next box can open at once (no lost keystrokes);
+        // if the redraw is still pending, try again shortly.
+        if (!openCellEditor(edit.pageId, edit.id, nr, nc)) setTimeout(() => openCellEditor(edit.pageId, edit.id, nr, nc), 80);
+    }
+}
+
 /* ---------- Tables that run past the bottom of the page ---------- */
 
 const FLOW_MARGIN = 40;       // keep this much free space under a table
@@ -416,6 +506,7 @@ function restoreFocus(saved) {
  */
 export function autoFlowTables() {
     if (!isLayoutMode() || !store.data?.layout) return;
+    if (cellEdit) { scheduleFlow(); return; }
     if (flowRuns > 40) { flowRuns = 0; return; }
     const list = pages();
     for (let pi = 0; pi < list.length; pi += 1) {
@@ -638,6 +729,7 @@ export function initLayoutEditor(parts) {
     host.nav.addEventListener('click', (event) => {
         const button = event.target.closest('[data-lt-open]');
         if (button) open(button.dataset.ltOpen);
+        if (event.target.closest('[data-lt-nav-blank]')) addBlankPageAfterCurrent();
     });
 
     host.preview.addEventListener('click', (event) => {
@@ -651,16 +743,35 @@ export function initLayoutEditor(parts) {
         if (element?.matches('.lt-text')) $('[data-lt-text], [data-lt-extra-text]', host.editor)?.focus();
     });
 
-    // Double-click a table cell on the page: jump to its box in the panel.
+    // Remember which table cell was clicked (the floating toolbar works on it).
+    host.preview.addEventListener('pointerdown', (event) => {
+        const cell = event.target.closest?.('.lt-table td[data-r], .lt-table th[data-r]');
+        if (cell) activeCell = { id: cell.closest('.lt-table').dataset.el, r: Number(cell.dataset.r), c: Number(cell.dataset.c) };
+    });
+
+    // Double-click a table cell on the page: type right there.
     host.preview.addEventListener('dblclick', (event) => {
         if (!isLayoutMode()) return;
         const cell = event.target.closest('.lt-table td[data-r], .lt-table th[data-r]');
         const pageElement = event.target.closest('.report-page[data-lt-page]');
         if (!cell || !pageElement) return;
-        open(pageElement.dataset.ltPage, { element: cell.closest('.lt-table').dataset.el, scroll: false });
-        const field = $(`[data-lt-cell="${cell.dataset.r},${cell.dataset.c}"]`, host.editor);
-        field?.focus();
-        field?.select();
+        const id = cell.closest('.lt-table').dataset.el;
+        const pageId = pageElement.dataset.ltPage;
+        if (selected !== id || current !== pageId) open(pageId, { element: id, scroll: false });
+        openCellEditor(pageId, id, Number(cell.dataset.r), Number(cell.dataset.c));
+    });
+
+    // Buttons of the little toolbar above a selected table.
+    host.preview.addEventListener('click', (event) => {
+        const button = event.target.closest?.('[data-lt-float]');
+        if (!button || !isLayoutMode()) return;
+        const page = pageById(current);
+        const item = page?.extras?.find((entry) => entry.id === selected);
+        if (!item || item.kind !== 'table') return;
+        const cell = activeCell?.id === item.id ? activeCell : { r: item.rows.length - 1, c: Tbl.columnCount(item) - 1 };
+        const op = button.dataset.ltFloat;
+        const at = op === 'row+' ? cell.r + 1 : op === 'col+' ? cell.c + 1 : op === 'row-' ? cell.r : cell.c;
+        tableOperation(page, item, op, Math.min(at, op.endsWith('+') ? 99 : at));
     });
 
     // Drop a picture straight onto a picture box on the page.
@@ -691,13 +802,7 @@ export function initLayoutEditor(parts) {
         const resetBoxButton = target.closest('[data-lt-reset-box]');
         if (resetBoxButton && page) { resetBox(page, resetBoxButton.dataset.ltResetBox); return; }
         if (target.closest('[data-lt-blank]') && page) {
-            const list = pages();
-            const blank = blankPage();
-            list.splice(list.findIndex((item) => item.id === current) + 1, 0, blank);
-            current = blank.id;
-            selected = null;
-            change({ structural: true });
-            scrollToPage(blank.id);
+            addBlankPageAfterCurrent();
             return;
         }
         const styleToggle = target.closest('[data-lt-style-toggle]')?.dataset.ltStyleToggle;
