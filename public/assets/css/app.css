@@ -558,3 +558,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 .history-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
 .history-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+
+/* "Add a page" row: long template page names must not widen the panel */
+.lt-addpage { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.lt-addpage .inline-select { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; min-width: 0; }
+.lt-addpage .inline-select select { flex: 1 1 200px; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.editor { overflow-x: hidden; }
