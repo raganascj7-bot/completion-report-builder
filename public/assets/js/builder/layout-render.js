@@ -371,9 +371,11 @@ function tableHtml(item, num, color) {
     const body = `font:${font};color:${color(item.color) || '#111111'};text-align:${align};${cellBorder}padding:${pad}px;${color(item.fill) ? `background:${color(item.fill)};` : ''}`;
     const head = `font:${fontCss(item.font, 700, false, size)};color:${color(item.headerColor) || '#ffffff'};text-align:${align};${cellBorder}padding:${pad}px;${color(item.headerFill) ? `background:${color(item.headerFill)};` : ''}`;
     const cell = (tag, value, r, c, style) => `<${tag} data-r="${r}" data-c="${c}" style="${esc(style)}">${esc(value ?? '')}</${tag}>`;
+    const stripe = color(item.stripe);
     const trs = rows.map((row, r) => {
         const isHead = header && r === 0;
-        const cells = Array.from({ length: cols }, (_, c) => cell(isHead ? 'th' : 'td', row?.[c], r, c, isHead ? head : body)).join('');
+        const shaded = stripe && !isHead && (r - (header ? 1 : 0)) % 2 === 1;
+        const cells = Array.from({ length: cols }, (_, c) => cell(isHead ? 'th' : 'td', row?.[c], r, c, isHead ? head : body + (shaded ? `background:${stripe};` : ''))).join('');
         return `<tr>${cells}</tr>`;
     }).join('');
     const colgroup = widths.map((w) => `<col style="width:${(Math.max(0.05, num(w)) * 100).toFixed(3)}%">`).join('');

@@ -266,6 +266,7 @@
 
 /* ---------- Added text boxes and shapes (exact-copy pages) ---------- */
 .lt-page .lt-shape { position: absolute; display: block; margin: 0; padding: 0; }
+.lt-page .lt-table { position: absolute; display: block; margin: 0; padding: 0; }
 .lt-page .lt-extra { box-sizing: border-box; }
 .lt-editing [data-el] { touch-action: none; }
 .lt-editing .lt-text, .lt-editing .lt-img, .lt-editing .lt-shape { cursor: move; }

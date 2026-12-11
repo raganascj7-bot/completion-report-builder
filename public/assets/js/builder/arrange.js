@@ -73,6 +73,14 @@ function nearest(values, targets, tolerance) {
 /* ---------- The selection frame (handles) ---------- */
 
 /** (Re)draws the frame around the selected element. Called after every render and every drag step. */
+/** Small toolbar that floats above a selected table (buttons are handled in layout-editor.js). */
+function tableToolbar() {
+    const button = (op, label, title) => `<button type="button" data-lt-float="${op}" title="${title}" aria-label="${title}">${label}</button>`;
+    return `<div class="tbl-float">`
+        + button('row+', '＋ Row', 'Add a row below the selected cell') + button('row-', '− Row', 'Delete the selected cell’s row')
+        + button('col+', '＋ Col', 'Add a column after the selected cell') + button('col-', '− Col', 'Delete the selected cell’s column') + '</div>';
+}
+
 export function drawFrame(guides = [], override = null) {
     if (!api) return;
     $$('.arr-layer', api.preview).forEach((node) => node.remove());
@@ -88,6 +96,7 @@ export function drawFrame(guides = [], override = null) {
     layer.style.cssText = `width:${PAGE_W}px;height:${pageEl.offsetHeight}px;transform:scale(${zoom});--arr-px:${1 / zoom}px`;
     layer.innerHTML = `<div class="arr-frame" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">`
         + HANDLES.map((dir) => `<span class="arr-handle arr-${dir}" data-dir="${dir}" style="cursor:${CURSORS[dir]}"></span>`).join('')
+        + (element.classList.contains('lt-table') ? tableToolbar() : '')
         + '</div>'
         + guides.map((guide) => (guide.axis === 'x'
             ? `<div class="arr-guide" style="left:${guide.at}px;top:0;width:var(--arr-px);height:100%"></div>`
@@ -285,10 +294,10 @@ const EXTRA_DEFAULTS = {
     rect: { w: 220, h: 130, text: '', font: 'sans', size: 16, weight: 400, italic: false, color: '#111111', align: 'left', fill: '#e8ecff', border: '', borderW: 0, radius: 8 },
     ellipse: { w: 160, h: 160, text: '', font: 'sans', size: 16, weight: 400, italic: false, color: '#111111', align: 'left', fill: '#e8ecff', border: '', borderW: 0, radius: 0 },
     table: {
-        w: 520, h: 120, text: '', font: 'sans', size: 14, weight: 400, italic: false, color: '#111111', align: 'left',
+        w: 674, h: 120, text: '', font: 'sans', size: 14, weight: 400, italic: false, color: '#111111', align: 'left',
         fill: '', border: '#cbd5e1', borderW: 1, radius: 0,
         rows: [['Column 1', 'Column 2', 'Column 3'], ['', '', ''], ['', '', '']], colW: [1 / 3, 1 / 3, 1 / 3],
-        header: true, headerFill: '#1f2937', headerColor: '#ffffff', pad: 8, flow: true, cont: '',
+        header: true, headerFill: '#1f2937', headerColor: '#ffffff', stripe: '#f1f5f9', pad: 8, flow: true, cont: '',
     },
 };
 

@@ -41,3 +41,13 @@ No database migration is needed for this part. Everything is stored inside the r
 - Auto-flow measures the browser's layout, so a table is split by what Chrome shows; PDF export uses the same preview pages.
 - Rows are never split in the middle. A single row taller than a page is kept whole and clipped to the page edge.
 - The built-in design's own pages already paginate; this auto-flow is for tables you add to exact-copy pages.
+
+## Update: faster table editing, and a position fix
+
+- **Fix:** tables ignored their X/Y position and sat at the top of the page (missing `position: absolute` in `report.css`). Tables now stay where you put them and move with the mouse.
+- **Type on the page:** double-click any table cell and type right there. Enter saves and moves down, Tab saves and moves right (Shift reverses), Tab on the very last cell adds a new row, Esc cancels. Ctrl+Z undoes.
+- **Floating toolbar:** select a table and a small bar appears above it: + Row, − Row, + Col, − Col. They work on the cell you last clicked.
+- **Alternate row shading:** new "Alternate rows" colour in the table panel (on by default, can be set to None).
+- **Wider default table:** new tables fill the page between the margins (674 px).
+- **Page list:** "+ Blank page" under the page list adds a page after the one you have open.
+- No database migration needed for this update.
