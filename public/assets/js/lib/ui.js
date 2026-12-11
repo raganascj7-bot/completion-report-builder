@@ -43,7 +43,7 @@ export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger
         dialog.innerHTML = `
             <div class="stack">
                 <h2>${esc(title)}</h2>
-                <p>${esc(message)}</p>
+                <p style="white-space: pre-line">${esc(message)}</p>
                 <div class="modal-actions">
                     <button type="button" class="btn btn-ghost" data-answer="no">Cancel</button>
                     <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-answer="yes">${esc(confirmLabel)}</button>

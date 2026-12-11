@@ -18,13 +18,17 @@ import {
 import {
     initArrange, drawFrame, effectiveBox, setBox, resetBox, hasMoved, addExtra, updateExtra, duplicateExtra,
     reorderExtra, removeElement, undo, redo, canUndo, canRedo, recordUndo, newExtraId,
+    alignItems, distributeItems, fullWidth, toggleLock, isLocked, removeItems,
 } from './arrange.js';
+import { resizeKeepingRatio } from './align.js';
 import * as Tbl from './table-ops.js';
 
 let host = null;             // { nav, editor, preview, renderPreview, renderPreviewSoon }
 let current = null;          // id of the open report page
 let selected = null;         // element id on that page
 let uploading = 0;
+const multi = new Set();    // more items picked with Shift + click (the first one is `selected`)
+let ratioLock = null;        // 'keep proportions' for the size fields; null = on for pictures, off for the rest
 
 const layout = () => prepareLayout(store.design.layout);
 const pages = () => store.data?.layout?.pages ?? [];
@@ -122,19 +126,55 @@ function extrasList(page) {
             : item.kind === 'table' ? `${item.rows.length} rows × ${Tbl.columnCount(item)} columns${item.cont ? ' (continued)' : ''}`
             : item.kind === 'rect' ? 'Rectangle' : 'Circle';
         const kind = item.kind === 'text' ? 'Added text' : item.kind === 'table' ? 'Table' : 'Shape';
-        return `<li><button type="button" class="lt-item" data-lt-select="${esc(item.id)}"><span class="lt-item-kind">${kind}</span><span>${esc(label)}</span></button></li>`;
+        return `<li><button type="button" class="lt-item" data-lt-select="${esc(item.id)}"><span class="lt-item-kind">${kind}${isLocked(page, item.id) ? ' 🔒' : ''}</span><span>${esc(label)}</span></button></li>`;
     }).join('');
     return `<p class="design-subhead">Added to this page</p><ul class="lt-items">${items}</ul>`;
 }
 
-/** X, Y, width, height in page pixels (a page is 794 px wide), for exact placement. */
+const ALIGN_BUTTONS = [['left', '⇤', 'Left'], ['hcenter', '↔', 'Centre'], ['right', '⇥', 'Right'], ['top', '⤒', 'Top'], ['vcenter', '↕', 'Middle'], ['bottom', '⤓', 'Bottom']];
+const alignButtons = (what) => `<div class="arr-align" role="group" aria-label="Align ${what}">${ALIGN_BUTTONS.map(([mode, icon, name]) =>
+    `<button type="button" class="btn btn-secondary btn-sm" data-lt-align="${mode}" title="Align ${name.toLowerCase()}" aria-label="Align ${name.toLowerCase()}"><span aria-hidden="true">${icon}</span> ${name}</button>`).join('')}</div>`;
+
+const keepsRatio = (page, id) => ratioLock ?? Boolean(templateOf(page)?.images.some((image) => image.id === id));
+
+/** X, Y, width, height in page pixels (a page is 794 px wide), align, lock: exact placement. */
 function boxFields(page, id) {
     const box = effectiveBox(page, id);
     if (!box) return '';
-    const field = (name, label) => `<label class="arr-num">${label}<input type="number" step="1" data-lt-box="${name}" value="${Math.round(box[name])}"></label>`;
+    const locked = isLocked(page, id);
+    const field = (name, label) => `<label class="arr-num">${label}<input type="number" step="1" data-lt-box="${name}" value="${Math.round(box[name])}"${locked ? ' disabled' : ''}></label>`;
     return `<div class="arr-box"><p class="design-subhead">Position and size</p>
         <div class="arr-box-grid">${field('x', 'X')}${field('y', 'Y')}${field('w', 'Width')}${field('h', 'Height')}</div>
-        ${hasMoved(page, id) ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-reset-box="${esc(id)}">Back to the template position</button>` : ''}</div>`;
+        <label class="arr-none"><input type="checkbox" data-lt-ratio${keepsRatio(page, id) ? ' checked' : ''}${locked ? ' disabled' : ''}> Keep the proportions when I change the width or height</label>
+        <p class="design-subhead">Align on the page</p>
+        ${alignButtons('on the page')}
+        <div class="lt-panel-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-fullwidth${locked ? ' disabled' : ''}>Full page width</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-lock aria-pressed="${locked}">${locked ? '🔓 Unlock' : '🔒 Lock in place'}</button>
+            ${hasMoved(page, id) ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-reset-box="${esc(id)}"${locked ? ' disabled' : ''}>Back to the template position</button>` : ''}
+        </div></div>`;
+}
+
+/** Shown when several items are picked with Shift + click. */
+function multiPanel(page) {
+    const ids = [selected, ...multi];
+    const locked = ids.filter((id) => isLocked(page, id)).length;
+    return `<div class="stack">
+        <div class="lt-selected-head"><button type="button" class="btn btn-ghost btn-sm" data-lt-multi-clear>← Select just one</button><h3>${ids.length} items selected</h3></div>
+        <p class="hint">Drag any of them to move them together, or use the arrow keys. Shift + click on the page adds or removes an item.${locked ? ` ${locked} locked item${locked === 1 ? ' stays' : 's stay'} where ${locked === 1 ? 'it is' : 'they are'}.` : ''}</p>
+        <p class="design-subhead">Align to each other</p>
+        ${alignButtons('the selected items')}
+        <p class="design-subhead">Spread out evenly</p>
+        <div class="arr-row">
+            <button type="button" class="btn btn-secondary btn-sm" data-lt-distribute="x"${ids.length < 3 ? ' disabled' : ''}>↔ Left to right</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-lt-distribute="y"${ids.length < 3 ? ' disabled' : ''}>↕ Top to bottom</button>
+        </div>
+        ${ids.length < 3 ? '<p class="hint">Pick three or more items to spread them out.</p>' : ''}
+        <div class="lt-panel-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-lock>🔒 Lock / unlock</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-multi-delete>Delete these</button>
+        </div>
+    </div>`;
 }
 
 function extraPanel(page, item) {
@@ -164,6 +204,8 @@ function extraPanel(page, item) {
         ${boxFields(page, item.id)}
         <div class="lt-panel-actions">
             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-duplicate="${esc(item.id)}">Duplicate</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="forward">Forward one</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="backward">Back one</button>
             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="front">Bring to front</button>
             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="back">Send to back</button>
             <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-extra-delete="${esc(item.id)}">Delete</button>
@@ -192,6 +234,8 @@ function tablePanel(page, item) {
         <th scope="row"><div class="tbl-row-tools">
             <button type="button" class="icon-btn" data-lt-tbl="row+" data-at="${r}" title="Add a row above" aria-label="Add a row above row ${r + 1}">＋▴</button>
             <button type="button" class="icon-btn" data-lt-tbl="row+" data-at="${r + 1}" title="Add a row below" aria-label="Add a row below row ${r + 1}">＋▾</button>
+            <button type="button" class="icon-btn" data-lt-tbl="row-up" data-at="${r}" title="Move this row up"${r <= (item.header !== false ? 1 : 0) ? ' disabled' : ''} aria-label="Move row ${r + 1} up">▲</button>
+            <button type="button" class="icon-btn" data-lt-tbl="row-down" data-at="${r}" title="Move this row down"${r < (item.header !== false ? 1 : 0) || r >= item.rows.length - 1 ? ' disabled' : ''} aria-label="Move row ${r + 1} down">▼</button>
             <button type="button" class="icon-btn danger" data-lt-tbl="row-" data-at="${r}" title="Delete this row"${item.rows.length === 1 ? ' disabled' : ''} aria-label="Delete row ${r + 1}">✕</button>
         </div></th>
         ${Array.from({ length: cols }, (_, c) => `<td><input type="text" data-lt-cell="${r},${c}" value="${esc(row[c] ?? '')}" maxlength="500" aria-label="Row ${r + 1}, column ${c + 1}"></td>`).join('')}
@@ -202,6 +246,11 @@ function tablePanel(page, item) {
             <button type="button" class="btn btn-secondary btn-sm" data-lt-tbl="row+" data-at="${item.rows.length}">+ Row</button>
             <button type="button" class="btn btn-secondary btn-sm" data-lt-tbl="col+" data-at="${cols}">+ Column</button>
         </div>
+        <details class="tbl-import"><summary>Paste from Excel or Google Sheets</summary>
+            <p class="hint">Copy the cells in your spreadsheet, click in the box, press Ctrl+V, then press the button. This replaces the cells of this table. (You can also click a cell on the page and press Ctrl+V to paste from that cell on.)</p>
+            <textarea rows="4" data-lt-import placeholder="Paste your cells here" aria-label="Cells copied from a spreadsheet"></textarea>
+            <button type="button" class="btn btn-secondary btn-sm" data-lt-import-go>Fill the table</button>
+        </details>
         <div class="tbl-edit-wrap"><table class="tbl-edit"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
         <label class="arr-none"><input type="checkbox" data-lt-tbl-opt="header"${item.header !== false ? ' checked' : ''}> First row is a header</label>
         <label class="arr-none"><input type="checkbox" data-lt-tbl-opt="flow"${item.flow !== false ? ' checked' : ''}> Continue on a new page when it gets too long</label>
@@ -225,6 +274,8 @@ function tablePanel(page, item) {
         ${boxFields(page, item.id)}
         <div class="lt-panel-actions">
             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-duplicate="${esc(item.id)}">Duplicate</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="forward">Forward one</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="backward">Back one</button>
             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="front">Bring to front</button>
             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="back">Send to back</button>
             <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-extra-delete="${esc(item.id)}">Delete</button>
@@ -235,12 +286,26 @@ function tablePanel(page, item) {
 /** Applies add/delete row or column from a panel button. */
 function tableOperation(page, item, op, at) {
     const patch = op === 'row+' ? Tbl.addRow(item, at) : op === 'row-' ? Tbl.deleteRow(item, at)
-        : op === 'col+' ? Tbl.addColumn(item, at) : op === 'col-' ? Tbl.deleteColumn(item, at) : null;
+        : op === 'col+' ? Tbl.addColumn(item, at) : op === 'col-' ? Tbl.deleteColumn(item, at)
+        : op === 'row-up' ? Tbl.moveRow(item, at, -1) : op === 'row-down' ? Tbl.moveRow(item, at, 1) : null;
     if (!patch) {
+        if (op.startsWith('row-') && op.length > 4) { toast('The header row stays first, and a row cannot move past the ends.', { error: true }); return; }
         toast(op === 'row+' ? `A table can have up to ${Tbl.MAX_ROWS} rows.` : op === 'col+' ? `A table can have up to ${Tbl.MAX_COLS} columns.` : 'A table needs at least one row and one column.', { error: true });
         return;
     }
     updateExtra(page, item.id, patch, { undoable: true });
+    if (op === 'row-up' && activeCell?.id === item.id) activeCell.r = Math.max(0, activeCell.r - 1);
+    if (op === 'row-down' && activeCell?.id === item.id) activeCell.r += 1;
+}
+
+/** Puts cells copied from a spreadsheet into a table, starting at row r, column c. */
+function pasteCells(page, item, text, r = 0, c = 0) {
+    const result = Tbl.pasteGrid(item, Tbl.parseGrid(text), r, c);
+    if (!result) return false;
+    updateExtra(page, item.id, result.patch, { undoable: true });
+    scheduleFlow();
+    toast(result.cut ? `Pasted. Some cells did not fit (a table holds up to ${Tbl.MAX_ROWS} rows and ${Tbl.MAX_COLS} columns).` : 'Cells pasted.', { error: result.cut });
+    return true;
 }
 
 /* ---------- Text style (template texts) ---------- */
@@ -348,7 +413,9 @@ export function renderLayoutEditor() {
     const index = pages().indexOf(page);
     const template = templateOf(page);
     let body = '';
-    if (selected) {
+    if (selected && multi.size) {
+        body = multiPanel(page);
+    } else if (selected) {
         const text = template.texts.find((item) => item.id === selected);
         const image = template.images.find((item) => item.id === selected);
         const link = template.links.find((item) => item.id === selected);
@@ -623,6 +690,7 @@ function scrollToPage(id) {
 function open(id, { element = null, scroll = true } = {}) {
     current = id;
     selected = element;
+    multi.clear();
     renderLayoutNav();
     renderLayoutEditor();
     highlightSelection();
@@ -724,6 +792,12 @@ export function initLayoutEditor(parts) {
         current: () => current,
         pageById,
         select: (pageId, elementId) => open(pageId, { element: elementId, scroll: false }),
+        multi: () => multi,
+        toggleMulti: (id) => {
+            if (multi.has(id)) multi.delete(id); else multi.add(id);
+            renderLayoutEditor();
+            highlightSelection();
+        },
     });
 
     host.nav.addEventListener('click', (event) => {
@@ -739,6 +813,7 @@ export function initLayoutEditor(parts) {
         const pageElement = event.target.closest('.report-page[data-lt-page]');
         if (!pageElement) return;
         const element = event.target.closest('[data-el]');
+        if (element && (event.shiftKey || event.ctrlKey || event.metaKey) && selected && current === pageElement.dataset.ltPage) return;   // adds to the selection (see arrange.js)
         open(pageElement.dataset.ltPage, { element: element?.dataset.el ?? null, scroll: false });
         if (element?.matches('.lt-text')) $('[data-lt-text], [data-lt-extra-text]', host.editor)?.focus();
     });
@@ -770,7 +845,7 @@ export function initLayoutEditor(parts) {
         if (!item || item.kind !== 'table') return;
         const cell = activeCell?.id === item.id ? activeCell : { r: item.rows.length - 1, c: Tbl.columnCount(item) - 1 };
         const op = button.dataset.ltFloat;
-        const at = op === 'row+' ? cell.r + 1 : op === 'col+' ? cell.c + 1 : op === 'row-' ? cell.r : cell.c;
+        const at = op === 'row+' ? cell.r + 1 : op === 'col+' ? cell.c + 1 : op.startsWith('row') ? cell.r : cell.c;
         tableOperation(page, item, op, Math.min(at, op.endsWith('+') ? 99 : at));
     });
 
@@ -799,6 +874,33 @@ export function initLayoutEditor(parts) {
         }
         if (target.closest('[data-lt-undo]')) { undo(); return; }
         if (target.closest('[data-lt-redo]')) { redo(); return; }
+        const ids = selected ? [selected, ...multi] : [];
+        const alignMode = target.closest('[data-lt-align]')?.dataset.ltAlign;
+        if (alignMode && page && ids.length) { alignItems(page, ids, alignMode); return; }
+        const spread = target.closest('[data-lt-distribute]')?.dataset.ltDistribute;
+        if (spread && page) { distributeItems(page, ids, spread); return; }
+        if (target.closest('[data-lt-fullwidth]') && page && selected) { fullWidth(page, selected); return; }
+        if (target.closest('[data-lt-lock]') && page && ids.length) { toggleLock(page, ids); return; }
+        if (target.closest('[data-lt-multi-clear]')) { multi.clear(); refreshLayoutUi(); return; }
+        if (target.closest('[data-lt-multi-delete]') && page) {
+            const removable = ids.filter((id) => !isLocked(page, id));
+            if (!removable.length) { toast('Those items are locked. Unlock them first.', { error: true }); return; }
+            removeItems(page, removable);
+            return;
+        }
+        if (target.closest('[data-lt-import-go]') && page && selected) {
+            const item = page.extras?.find((entry) => entry.id === selected);
+            const box = $('[data-lt-import]', host.editor);
+            if (item?.kind === 'table' && box) {
+                const blank = { ...item, rows: [['']], colW: [1] };
+                const result = Tbl.pasteGrid(blank, Tbl.parseGrid(box.value), 0, 0);
+                if (!result) { toast('Paste some cells from your spreadsheet first.', { error: true }); return; }
+                updateExtra(page, item.id, { rows: result.patch.rows, colW: result.patch.colW ?? [1] }, { undoable: true });
+                scheduleFlow();
+                toast(result.cut ? 'Pasted. Some cells did not fit.' : 'Table filled.', { error: result.cut });
+            }
+            return;
+        }
         const resetBoxButton = target.closest('[data-lt-reset-box]');
         if (resetBoxButton && page) { resetBox(page, resetBoxButton.dataset.ltResetBox); return; }
         if (target.closest('[data-lt-blank]') && page) {
@@ -918,7 +1020,9 @@ export function initLayoutEditor(parts) {
         const box = event.target.closest?.('[data-lt-box]');
         if (box && selected) {
             const value = Number(box.value);
-            if (Number.isFinite(value)) setBox(page, selected, { [box.dataset.ltBox]: value });
+            const key = box.dataset.ltBox;
+            if ((key === 'w' || key === 'h') && keepsRatio(page, selected)) return;   // applied when the field is left (see 'change')
+            if (Number.isFinite(value)) setBox(page, selected, { [key]: value });
             return;
         }
         if (event.target.matches('[data-lt-extra-text]')) {
@@ -980,6 +1084,19 @@ export function initLayoutEditor(parts) {
     host.editor.addEventListener('change', (event) => {
         if (!isLayoutMode()) return;
         const page = pageById(current);
+        if (event.target.matches?.('[data-lt-ratio]')) { ratioLock = event.target.checked; return; }
+        const sized = event.target.closest?.('[data-lt-box]');
+        if (sized && page && selected && ['w', 'h'].includes(sized.dataset.ltBox) && keepsRatio(page, selected)) {
+            const value = Number(sized.value);
+            const box = effectiveBox(page, selected);
+            if (box && Number.isFinite(value) && value > 0) {
+                const next = resizeKeepingRatio(box, sized.dataset.ltBox, value, true);
+                setBox(page, selected, { w: next.w, h: next.h });
+                const now = effectiveBox(page, selected);
+                $$('[data-lt-box]', host.editor).forEach((input) => { input.value = Math.round(now[input.dataset.ltBox]); });
+            }
+            return;
+        }
         const share = event.target.closest?.('[data-lt-colshare]');
         if (share && page && selected) {
             const item = page.extras?.find((entry) => entry.id === selected);
@@ -1011,6 +1128,28 @@ export function initLayoutEditor(parts) {
         }
     });
 
+    // Paste cells copied from Excel or Google Sheets into the selected table.
+    document.addEventListener('paste', (event) => {
+        if (!isLayoutMode() || !selected) return;
+        const page = pageById(current);
+        const item = page?.extras?.find((entry) => entry.id === selected);
+        if (item?.kind !== 'table') return;
+        const text = event.clipboardData?.getData('text/plain') ?? '';
+        if (!/[\t\n]/.test(text.trim())) return;   // one value: the normal paste is fine
+        const target = event.target;
+        const panelCell = target.closest?.('[data-lt-cell]');
+        const inEditor = target.closest?.('.cell-editor');
+        if (!panelCell && !inEditor && target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+        let r = 0;
+        let c = 0;
+        if (panelCell) [r, c] = panelCell.dataset.ltCell.split(',').map(Number);
+        else if (cellEdit) ({ r, c } = cellEdit);
+        else if (activeCell?.id === item.id) ({ r, c } = activeCell);
+        event.preventDefault();
+        if (cellEdit) closeCellEditor();
+        pasteCells(page, item, text, r, c);
+    });
+
     // Paste a picture into the selected picture box.
     document.addEventListener('paste', (event) => {
         if (!isLayoutMode() || !selected || !event.clipboardData?.files?.length) return;
@@ -1030,6 +1169,8 @@ export function refreshLayoutUi() {
     if (!pageById(current)) current = pages()[0]?.id ?? null;
     const page = pageById(current);
     const template = page ? templateOf(page) : null;
+    if (!selected) multi.clear();
+    [...multi].forEach((id) => { if (!(template && ([...template.texts, ...template.images, ...template.links, ...(page?.extras ?? [])].some((item) => item.id === id)))) multi.delete(id); });
     if (selected && !(template && ([...template.texts, ...template.images, ...template.links, ...(page.extras ?? [])].some((item) => item.id === selected)))) selected = null;
     renderLayoutNav();
     renderLayoutEditor();

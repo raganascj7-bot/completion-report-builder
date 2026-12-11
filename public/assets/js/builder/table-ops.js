@@ -110,3 +110,84 @@ export function withHeader(source, rows) {
 
 /** Index of the first body row in a table's rows (1 when it has a header row, else 0). */
 export const headerOffset = (table) => (table.header !== false ? 1 : 0);
+
+/* ---------- Moving rows, and pasting from a spreadsheet ---------- */
+
+/** Swaps row `at` with the row above (dir -1) or below (dir +1). A header row stays first. */
+export function moveRow(table, at, dir) {
+    const to = at + dir;
+    const min = headerOffset(table);
+    if (at < min || to < min || to >= table.rows.length) return null;
+    const rows = table.rows.map((row) => [...row]);
+    [rows[at], rows[to]] = [rows[to], rows[at]];
+    return { rows };
+}
+
+/**
+ * Reads text copied from Excel, Google Sheets or a CSV file into a grid of cells.
+ * Tabs split cells (that is what spreadsheets put on the clipboard); if there are no
+ * tabs, commas are used. "Quoted cells" may hold line breaks and doubled quotes.
+ */
+export function parseGrid(text) {
+    const source = String(text ?? '').replace(/\r\n?/g, '\n');
+    if (!source.trim()) return [];
+    const sep = source.includes('\t') ? '\t' : ',';
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < source.length; i += 1) {
+        const ch = source[i];
+        if (quoted) {
+            if (ch === '"' && source[i + 1] === '"') { cell += '"'; i += 1; }
+            else if (ch === '"') quoted = false;
+            else cell += ch;
+        } else if (ch === '"' && cell === '') quoted = true;
+        else if (ch === sep) { row.push(cell); cell = ''; }
+        else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+        else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    while (rows.length && rows.at(-1).every((value) => value === '')) rows.pop();
+    return rows.map((r) => r.map((value) => value.slice(0, 500)));
+}
+
+/**
+ * Puts a grid into the table starting at row r, column c. Rows and columns are added when
+ * the grid is bigger, up to the limits. Returns { patch, cut } where cut is true when
+ * some pasted cells did not fit, or null when there is nothing to paste.
+ */
+export function pasteGrid(table, grid, r = 0, c = 0) {
+    if (!grid.length) return null;
+    const rows = table.rows.map((row) => [...row]);
+    const cols = columnCount(table);
+    const wantedCols = Math.min(MAX_COLS, Math.max(cols, c + Math.max(...grid.map((row) => row.length))));
+    const wantedRows = Math.min(MAX_ROWS, Math.max(rows.length, r + grid.length));
+    while (rows.length < wantedRows) rows.push(blankRow(wantedCols));
+    rows.forEach((row) => { while (row.length < wantedCols) row.push(''); });
+    let cut = r + grid.length > MAX_ROWS;
+    grid.forEach((line, i) => line.forEach((value, j) => {
+        if (r + i < wantedRows && c + j < wantedCols) rows[r + i][c + j] = value;
+        else cut = true;
+    }));
+    const patch = { rows };
+    if (wantedCols !== cols) {
+        let widths = (table.colW?.length === cols ? [...table.colW] : equalShares(cols)).map((v) => v * cols / wantedCols);
+        while (widths.length < wantedCols) widths.push(1 / wantedCols);
+        widths = normalizeShares(widths);
+        patch.colW = widths;
+    }
+    return { patch, cut };
+}
+
+/** Moves the border after column `at` by `delta` (a share of the table width); only its two neighbours change. */
+export function dragBorder(table, at, delta) {
+    const cols = columnCount(table);
+    if (at < 0 || at >= cols - 1) return null;
+    const widths = table.colW?.length === cols ? [...table.colW] : equalShares(cols);
+    const pair = widths[at] + widths[at + 1];
+    const left = Math.min(pair - MIN_SHARE, Math.max(MIN_SHARE, widths[at] + delta));
+    widths[at] = left;
+    widths[at + 1] = pair - left;
+    return { colW: normalizeShares(widths) };
+}

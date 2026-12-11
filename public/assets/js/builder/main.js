@@ -10,6 +10,9 @@ import { exportPdf } from './export-pdf.js';
 import { initLayoutEditor, isLayoutMode, refreshLayoutUi, renderLayoutNav, highlightSelection } from './layout-editor.js';
 import { freshReportLayout, prepareLayout, fitTexts, measureRoom } from './layout-render.js';
 import { wireShareButtons } from '../lib/share.js';
+import { initViewSwitch } from './mobile.js';
+import { reportChecks } from './checks.js';
+import { recordVersion, listVersions, versionAt } from './history.js';
 import { initToleArrange, isArranging, drawBlockFrame, refreshArrangeTools } from './tole-arrange.js';
 
 const config = JSON.parse($('#builderConfig').textContent);
@@ -139,6 +142,44 @@ $('#conflictModal').addEventListener('click', async (event) => {
     }
 });
 
+/* ---------- Earlier versions (kept in this browser) ---------- */
+
+function renderHistory() {
+    const list = listVersions();
+    $('[data-history-list]').innerHTML = list.length
+        ? list.map((entry, index) => `<li class="history-item"><span>${esc(new Date(entry.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}<small class="muted"> · ${esc(entry.label)}</small></span>
+            <button type="button" class="btn btn-secondary btn-sm" data-history-restore="${index}">Restore</button></li>`).join('')
+        : '<li class="muted">No earlier versions yet. A copy is kept every few minutes while you work.</li>';
+}
+
+$('#btnHistory')?.addEventListener('click', () => {
+    recordVersion('Before opening history');
+    renderHistory();
+    openModal('historyModal');
+});
+
+$('#historyModal')?.addEventListener('click', async (event) => {
+    if (event.target.closest('[data-history-close]')) { closeModal('historyModal'); return; }
+    const button = event.target.closest('[data-history-restore]');
+    if (!button) return;
+    const version = versionAt(Number(button.dataset.historyRestore));
+    if (!version) { toast('That version could not be read.', { error: true }); return; }
+    closeModal('historyModal');
+    const go = await confirmDialog({
+        title: 'Go back to this version?',
+        message: `The report goes back to how it was on ${new Date(version.at).toLocaleString()}. The report as it is now is kept in this list, so you can come back to it.`,
+        confirmLabel: 'Restore this version',
+    });
+    if (!go) return;
+    recordVersion('Before restoring', { force: true });
+    store.data = version.data;
+    store.status = version.status;
+    change({ structural: true });
+    const ok = await save();
+    toast(ok ? 'Earlier version restored.' : 'Restored on this screen, but it could not be saved yet.', { error: !ok });
+    if (ok) window.location.reload();
+});
+
 /* ---------- Export ---------- */
 
 async function handleExport() {
@@ -146,10 +187,13 @@ async function handleExport() {
     if (isDirty()) await save();
 
     const empty = emptySections(store.data, store);
-    if (empty.length) {
+    const notes = [];
+    if (empty.length) notes.push(`These parts have no images yet and will print as blank space: ${empty.join(', ')}.`);
+    if (isLayoutMode()) notes.push(...reportChecks(store.data, { status: store.status }));
+    if (notes.length) {
         const go = await confirmDialog({
-            title: 'Some parts are still empty',
-            message: `These parts have no images yet and will print as blank space: ${empty.join(', ')}. Generate the PDF anyway?`,
+            title: 'Before you generate the PDF',
+            message: `${notes.map((note) => `• ${note}`).join('\n')}\n\nGenerate the PDF anyway?`,
             confirmLabel: 'Generate anyway',
         });
         if (!go) return;
@@ -277,6 +321,8 @@ function wire() {
             renderNavSoon();
         } else if (kind === 'conflict') {
             showConflict();
+        } else if (kind === 'save' && !store.saving && !store.error && !store.conflict && store.savedSeq > 0) {
+            recordVersion('Saved');
         }
         renderSaveState();
     });
@@ -335,6 +381,7 @@ async function init() {
 
     initEditor($('#editor'));
     initLayoutEditor({ nav: $('#sectionList'), editor: $('#editor'), preview: $('#previewPages'), renderPreview, renderPreviewSoon });
+    initViewSwitch();
     wire();
     initToleArrange({ preview: $('#previewPages'), isAvailable: () => !isLayoutMode(), rerender: renderPreview });
     $('#reportStatus').value = store.status;
