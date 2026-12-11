@@ -1,0 +1,1318 @@
+From d9ac79cda47220076d4e48017c7a74945514e413 Mon Sep 17 00:00:00 2001
+From: w <a@b.c>
+Date: Fri, 11 Dec 2026 18:11:58 +0800
+Subject: [PATCH 1/2] Phone and tablet layouts: menu button, Edit/Preview
+ switch, touch targets
+
+---
+ app/views/layout.php               |  4 +-
+ public/assets/css/app.css          | 62 +++++++++++++++++++++++++++++-
+ public/assets/js/builder/main.js   |  2 +
+ public/assets/js/builder/mobile.js | 22 +++++++++++
+ public/assets/js/lib/nav.js        | 13 +++++++
+ public/builder.php                 |  7 +++-
+ 6 files changed, 107 insertions(+), 3 deletions(-)
+ create mode 100644 public/assets/js/builder/mobile.js
+ create mode 100644 public/assets/js/lib/nav.js
+
+diff --git a/app/views/layout.php b/app/views/layout.php
+index da7760a..cb3af8a 100644
+--- a/app/views/layout.php
++++ b/app/views/layout.php
+@@ -56,7 +56,8 @@ function page_top(string $title, string $active = '', string $bodyClass = ''): v
+         <span class="brand-text">Completion Report Builder</span>
+     </a>
+     <?php if ($user): ?>
+-    <nav class="mainnav" aria-label="Main">
++    <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mainNav">☰ Menu</button>
++    <nav class="mainnav" id="mainNav" aria-label="Main">
+         <?php foreach ($nav as $key => [$label, $href, $adminOnly]): ?>
+             <?php if ($adminOnly && $user['role'] !== 'admin') { continue; } ?>
+             <a href="<?= e($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"<?= $active === $key ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
+@@ -85,6 +86,7 @@ function page_bottom(array $modules = []): void
+ {
+     ?>
+ <div class="toast" id="toast" role="status" aria-live="polite"></div>
++<script type="module" src="<?= e(asset('js/lib/nav.js')) ?>"></script>
+ <?php foreach ($modules as $module): ?>
+ <script type="module" src="<?= e(asset($module)) ?>"></script>
+ <?php endforeach; ?>
+diff --git a/public/assets/css/app.css b/public/assets/css/app.css
+index 354e8e7..5c9a0d6 100644
+--- a/public/assets/css/app.css
++++ b/public/assets/css/app.css
+@@ -61,7 +61,7 @@
+ .filters label { min-width: 170px; }
+ 
+ /* ---------- Tables ---------- */
+-.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
++.table-wrap { position: relative; max-width: 100%; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+ .data-table { width: 100%; border-collapse: collapse; }
+ .data-table th, .data-table td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+ .data-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #fafbfc; }
+@@ -479,3 +479,63 @@ body.is-arranging .arr-block:hover { outline: 2px dashed rgba(53, 0, 255, .55);
+ .cell-editor { position: absolute; z-index: 30; box-sizing: border-box; margin: 0; padding: 2px 4px; border: 2px solid #3500ff; border-radius: 2px; background: #fff; color: #111; font-family: inherit; line-height: 1.25; resize: none; outline: none; box-shadow: 0 4px 14px rgba(53, 0, 255, .25); overflow: hidden; }
+ .lt-editing .lt-table td, .lt-editing .lt-table th { cursor: cell; }
+ .lt-nav-add { margin: 10px 12px 0; width: calc(100% - 24px); }
++
++/* ---------- Phones, tablets and touch screens ---------- */
++html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
++.nav-toggle, .view-switch { display: none; }
++
++/* Fingers need bigger targets than a mouse pointer. */
++@media (pointer: coarse) {
++    .btn, button, select, .mainnav a, .section-item { min-height: 44px; }
++    .btn-xs, .btn-sm { min-height: 40px; padding-left: 12px; padding-right: 12px; }
++    input[type="text"], input[type="email"], input[type="password"], input[type="url"], input[type="number"], input[type="tel"], textarea, select { font-size: 16px; } /* stops iPhone zooming into fields */
++    .icon-btn { min-width: 40px; min-height: 40px; }
++    .arr-handle { width: calc(22 * var(--arr-px)); height: calc(22 * var(--arr-px)); }
++}
++
++@media (max-width: 960px) {
++    /* Editor: one thing on screen at a time. */
++    .view-switch { display: flex; position: sticky; top: 0; z-index: 20; gap: 0; background: #fff; border-bottom: 1px solid var(--line); }
++    .view-switch button { flex: 1; border: 0; background: none; font: 600 15px/1 inherit; font-family: inherit; padding: 14px 0; color: var(--muted); border-bottom: 3px solid transparent; }
++    .view-switch button[aria-selected="true"] { color: var(--jt-blue); border-bottom-color: var(--jt-blue); }
++    .app-shell[data-view="edit"] .previewpane { display: none; }
++    .app-shell[data-view="preview"] .sidenav, .app-shell[data-view="preview"] .editor { display: none; }
++    .app-shell[data-view="preview"] .previewpane { min-height: calc(100vh - 120px); }
++    .previewpane-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
++    .section-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
++    .section-item { flex: 0 0 auto; white-space: nowrap; }
++}
++
++@media (max-width: 720px) {
++    /* Main menu folds into a button. */
++    .nav-toggle { display: inline-flex; align-items: center; margin-left: auto; padding: 10px 14px; border: 1px solid rgba(255, 255, 255, .5); border-radius: var(--radius-sm); background: transparent; color: #fff; font: 600 14px/1 inherit; font-family: inherit; }
++    .mainnav { display: none; flex-direction: column; align-items: stretch; gap: 4px; overflow: visible; }
++    .topbar.nav-open .mainnav { display: flex; }
++    .mainnav a { padding: 12px 14px; }
++    .usermenu { margin-left: 0; }
++    .topbar { row-gap: 8px; }
++
++    /* Report bar: title on one line, controls wrap under it. */
++    .builder-bar { align-items: flex-start; gap: 8px; }
++    .builder-title { flex-basis: calc(100% - 100px); }
++    .builder-actions { flex-wrap: wrap; width: 100%; gap: 8px; }
++    .builder-actions .inline-select { flex: 1 1 140px; }
++    .builder-actions .btn { flex: 1 1 auto; }
++
++    /* Exact-copy toolbar and the table side panel stay inside the screen. */
++    .arr-toolbar, .lt-addpage { flex-wrap: wrap; }
++    .editor { min-width: 0; padding-left: 14px; padding-right: 14px; }
++    .tbl-edit-wrap { max-width: 100%; }
++    .table-wrap { margin-left: -4px; margin-right: -4px; }
++    .page-head .btn { width: 100%; }
++    .form-grid input, .form-grid select, .form-grid textarea { max-width: 100%; }
++
++    /* Floating table bar and the cell editor are finger-sized. */
++    .tbl-float button { padding: calc(10 * var(--arr-px)) calc(14 * var(--arr-px)); font-size: calc(14 * var(--arr-px)); }
++}
++
++@media (max-width: 480px) {
++    .brand-text { display: none; }
++    .user-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++    .modal { width: calc(100vw - 24px); max-width: none; }
++}
+diff --git a/public/assets/js/builder/main.js b/public/assets/js/builder/main.js
+index a3594d3..62ffc6c 100644
+--- a/public/assets/js/builder/main.js
++++ b/public/assets/js/builder/main.js
+@@ -10,6 +10,7 @@ import { exportPdf } from './export-pdf.js';
+ import { initLayoutEditor, isLayoutMode, refreshLayoutUi, renderLayoutNav, highlightSelection } from './layout-editor.js';
+ import { freshReportLayout, prepareLayout, fitTexts, measureRoom } from './layout-render.js';
+ import { wireShareButtons } from '../lib/share.js';
++import { initViewSwitch } from './mobile.js';
+ import { initToleArrange, isArranging, drawBlockFrame, refreshArrangeTools } from './tole-arrange.js';
+ 
+ const config = JSON.parse($('#builderConfig').textContent);
+@@ -335,6 +336,7 @@ async function init() {
+ 
+     initEditor($('#editor'));
+     initLayoutEditor({ nav: $('#sectionList'), editor: $('#editor'), preview: $('#previewPages'), renderPreview, renderPreviewSoon });
++    initViewSwitch();
+     wire();
+     initToleArrange({ preview: $('#previewPages'), isAvailable: () => !isLayoutMode(), rerender: renderPreview });
+     $('#reportStatus').value = store.status;
+diff --git a/public/assets/js/builder/mobile.js b/public/assets/js/builder/mobile.js
+new file mode 100644
+index 0000000..7086120
+--- /dev/null
++++ b/public/assets/js/builder/mobile.js
+@@ -0,0 +1,22 @@
++// On phones and small tablets the report editor shows ONE thing at a time:
++// the editing panel or the live preview. The Edit / Preview switch picks which.
++export function initViewSwitch() {
++    const bar = document.getElementById('viewSwitch');
++    const shell = document.getElementById('main');
++    if (!bar || !shell) return;
++    const show = (view) => {
++        shell.dataset.view = view;
++        for (const button of bar.querySelectorAll('[data-view]')) {
++            button.setAttribute('aria-selected', String(button.dataset.view === view));
++        }
++        if (view === 'preview') window.scrollTo({ top: 0 });
++    };
++    bar.addEventListener('click', (event) => {
++        const button = event.target.closest('[data-view]');
++        if (button) show(button.dataset.view);
++    });
++    // Picking something on a page in the preview jumps back to its editor on small screens.
++    document.getElementById('previewPages')?.addEventListener('dblclick', () => {
++        if (window.matchMedia('(max-width: 960px)').matches) show('edit');
++    });
++}
+diff --git a/public/assets/js/lib/nav.js b/public/assets/js/lib/nav.js
+new file mode 100644
+index 0000000..3533e31
+--- /dev/null
++++ b/public/assets/js/lib/nav.js
+@@ -0,0 +1,13 @@
++// Phone menu: the "Menu" button opens and closes the main navigation.
++const toggle = document.getElementById('navToggle');
++const nav = document.getElementById('mainNav');
++
++if (toggle && nav) {
++    const setOpen = (open) => {
++        document.querySelector('.topbar')?.classList.toggle('nav-open', open);
++        toggle.setAttribute('aria-expanded', String(open));
++    };
++    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
++    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') setOpen(false); });
++    nav.addEventListener('click', (event) => { if (event.target.closest('a')) setOpen(false); });
++}
+diff --git a/public/builder.php b/public/builder.php
+index 1082bbd..7d0a6d5 100644
+--- a/public/builder.php
++++ b/public/builder.php
+@@ -45,7 +45,12 @@ page_top($label, 'reports', 'builder-page');
+     </div>
+ </div>
+ 
+-<div class="app-shell" id="main">
++<div class="view-switch" id="viewSwitch" role="tablist" aria-label="Show">
++    <button type="button" role="tab" data-view="edit" aria-selected="true">Edit</button>
++    <button type="button" role="tab" data-view="preview" aria-selected="false">Preview</button>
++</div>
++
++<div class="app-shell" id="main" data-view="edit">
+     <nav class="sidenav" aria-label="Report sections">
+         <p class="sidenav-hint">Sections</p>
+         <ol class="section-list" id="sectionList"></ol>
+-- 
+2.43.0
+
+
+From b31e25127984ecf6dc930420e95115a5ba023836 Mon Sep 17 00:00:00 2001
+From: w <a@b.c>
+Date: Fri, 11 Dec 2026 18:31:33 +0800
+Subject: [PATCH 2/2] Placement tools (multi-select, align, distribute, lock,
+ layers), spreadsheet paste, column borders, row moves, pre-PDF checklist,
+ version history
+
+---
+ app/layouts.php                           |   8 +
+ docs/ARRANGE.md                           |  20 +++
+ public/assets/css/app.css                 |  19 +++
+ public/assets/js/builder/align.js         |  64 +++++++
+ public/assets/js/builder/arrange.js       | 195 ++++++++++++++++++++--
+ public/assets/js/builder/checks.js        |  24 +++
+ public/assets/js/builder/history.js       |  54 ++++++
+ public/assets/js/builder/layout-editor.js | 157 ++++++++++++++++-
+ public/assets/js/builder/main.js          |  51 +++++-
+ public/assets/js/builder/table-ops.js     |  81 +++++++++
+ public/assets/js/lib/ui.js                |   2 +-
+ public/builder.php                        |  10 ++
+ 12 files changed, 661 insertions(+), 24 deletions(-)
+ create mode 100644 public/assets/js/builder/align.js
+ create mode 100644 public/assets/js/builder/checks.js
+ create mode 100644 public/assets/js/builder/history.js
+
+diff --git a/app/layouts.php b/app/layouts.php
+index 2d2e4e7..da0112e 100644
+--- a/app/layouts.php
++++ b/app/layouts.php
+@@ -440,11 +440,19 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
+                 $hidden[] = $value;
+             }
+         }
++        // Items the person locked so they cannot be moved or deleted by accident (template elements or added items).
++        $locked = [];
++        foreach (array_slice(is_array($page['locked'] ?? null) ? $page['locked'] : [], 0, 200) as $value) {
++            if (is_string($value) && preg_match('/^([til]\d{1,6}|x[a-z0-9]{1,12})$/', $value)) {
++                $locked[] = $value;
++            }
++        }
+         // JSON objects, even when empty, so the browser always gets {} rather than [].
+         $pages[] = [
+             'id' => $id, 'src' => $src,
+             'texts' => (object) $texts, 'images' => (object) $images, 'links' => (object) $links,
+             'hidden' => array_values(array_unique($hidden)),
++            'locked' => array_values(array_unique($locked)),
+             'geo' => (object) normalize_report_geo($page['geo'] ?? null),
+             'styles' => (object) normalize_report_styles($page['styles'] ?? null),
+             'extras' => normalize_report_extras($page['extras'] ?? null),
+diff --git a/docs/ARRANGE.md b/docs/ARRANGE.md
+index cb67d96..27b2daa 100644
+--- a/docs/ARRANGE.md
++++ b/docs/ARRANGE.md
+@@ -51,3 +51,23 @@ No database migration is needed for this part. Everything is stored inside the r
+ - **Wider default table:** new tables fill the page between the margins (674 px).
+ - **Page list:** "+ Blank page" under the page list adds a page after the one you have open.
+ - No database migration needed for this update.
++
++## Update: placement tools, spreadsheet paste, history
++
++**Placement (exact-copy pages)**
++- **Select several:** Shift + click (or Ctrl + click) more items on the page. Drag any of them to move the group, or use the arrow keys. The panel then offers **Align** (to each other), **Spread out evenly** (3 or more items) and Delete.
++- **One item:** the Position and size box now has **Align on the page** (left, centre, right, top, middle, bottom), **Full page width**, and **Keep the proportions** (on by default for pictures; applied when you leave the width/height field).
++- **Lock in place:** a locked item cannot be dragged, resized, nudged or deleted (and its X/Y/W/H fields are disabled) until it is unlocked. Stored per page in `page.locked`; the server keeps it (`normalize_report_layout`). No database migration needed.
++- **Layers:** added items can go Forward one, Back one, to the front or to the back. (Template elements keep the template's order.)
++- Touch: items and handles do not scroll the page while you drag; handles are larger on touch screens.
++
++**Tables**
++- **Paste from Excel / Google Sheets:** open "Paste from Excel or Google Sheets" in the table panel, paste, press **Fill the table**. Or click a cell on the page and press Ctrl+V to paste from that cell on. Tabs, commas and "quoted, cells" are understood. Limits: 80 rows, 10 columns; the person is told when cells did not fit.
++- **Move a row:** ▲ ▼ in the table panel and in the floating toolbar. The header row stays first.
++- **Column borders:** drag the thin handles between columns on the page (undo works).
++
++**Before the PDF:** Generate PDF now shows a checklist (empty picture slots, "Type your text" left in a text box, items outside the page, a table with only a header, status still Draft). It never blocks: "Generate anyway" is always there.
++
++**History:** the **History** button lists up to 10 earlier copies of the report (one every 5 minutes while saving, plus one before each restore). They are kept **in this browser only**, not on the server.
++
++New files: `align.js` (align/distribute/ratio maths), `checks.js`, `history.js`. Unit tests for the maths live in table-ops/align helpers, which are plain functions.
+diff --git a/public/assets/css/app.css b/public/assets/css/app.css
+index 5c9a0d6..af2f0f1 100644
+--- a/public/assets/css/app.css
++++ b/public/assets/css/app.css
+@@ -502,6 +502,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+     .app-shell[data-view="preview"] .sidenav, .app-shell[data-view="preview"] .editor { display: none; }
+     .app-shell[data-view="preview"] .previewpane { min-height: calc(100vh - 120px); }
+     .previewpane-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
++    .builder-bar { flex-wrap: wrap; }
++    .builder-actions { flex-wrap: wrap; justify-content: flex-end; }
+     .section-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+     .section-item { flex: 0 0 auto; white-space: nowrap; }
+ }
+@@ -539,3 +541,20 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+     .user-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+     .modal { width: calc(100vw - 24px); max-width: none; }
+ }
++
++/* ---------- Placement tools: multi-select, lock, align, column grips ---------- */
++.arr-frame.arr-multi { outline: calc(2 * var(--arr-px)) dashed #3500ff; opacity: .75; }
++.arr-frame.is-locked { outline-color: #6b7280; outline-style: dashed; }
++.arr-lock { position: absolute; right: calc(-4 * var(--arr-px)); top: calc(-26 * var(--arr-px)); font-size: calc(16 * var(--arr-px)); line-height: 1; background: #fff; border-radius: calc(4 * var(--arr-px)); padding: calc(2 * var(--arr-px)); }
++.tbl-grip { position: absolute; top: 0; bottom: 0; width: calc(12 * var(--arr-px)); transform: translateX(-50%); cursor: col-resize; pointer-events: auto; touch-action: none; background: linear-gradient(to right, transparent calc(5 * var(--arr-px)), #3500ff calc(5 * var(--arr-px)), #3500ff calc(7 * var(--arr-px)), transparent calc(7 * var(--arr-px))); opacity: 0; }
++.tbl-grip:hover, .tbl-grip:active { opacity: 1; }
++@media (pointer: coarse) { .tbl-grip { width: calc(28 * var(--arr-px)); opacity: .6; } }
++.arr-editing .lt-page [data-el], .lt-editing .lt-page [data-el] { touch-action: none; }
++.arr-align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
++.arr-align .btn { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
++.tbl-import { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px; }
++.tbl-import summary { cursor: pointer; font-weight: 600; }
++.tbl-import textarea { width: 100%; margin: 8px 0; font-family: ui-monospace, monospace; font-size: 13px; }
++
++.history-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
++.history-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+diff --git a/public/assets/js/builder/align.js b/public/assets/js/builder/align.js
+new file mode 100644
+index 0000000..9f1b241
+--- /dev/null
++++ b/public/assets/js/builder/align.js
+@@ -0,0 +1,64 @@
++/**
++ * Pure helpers for placing items on a page: align, distribute, keep a ratio.
++ * A box is { x, y, w, h } in page pixels. Every function returns only what changes,
++ * as { id: { x } } or { id: { y } }, so the editor just applies it.
++ */
++const round1 = (value) => Math.round(value * 10) / 10;
++
++export const ALIGN_MODES = ['left', 'hcenter', 'right', 'top', 'vcenter', 'bottom'];
++
++/** The box that surrounds all the given boxes. */
++export function boundsOf(boxes) {
++    const list = Object.values(boxes);
++    if (!list.length) return null;
++    const left = Math.min(...list.map((b) => b.x));
++    const top = Math.min(...list.map((b) => b.y));
++    const right = Math.max(...list.map((b) => b.x + b.w));
++    const bottom = Math.max(...list.map((b) => b.y + b.h));
++    return { x: left, y: top, w: right - left, h: bottom - top };
++}
++
++/** Moves every box to one edge or centre of `area` (the page, or the box around the selection). */
++export function alignBoxes(boxes, mode, area) {
++    const out = {};
++    Object.entries(boxes).forEach(([id, b]) => {
++        if (mode === 'left') out[id] = { x: round1(area.x) };
++        else if (mode === 'hcenter') out[id] = { x: round1(area.x + (area.w - b.w) / 2) };
++        else if (mode === 'right') out[id] = { x: round1(area.x + area.w - b.w) };
++        else if (mode === 'top') out[id] = { y: round1(area.y) };
++        else if (mode === 'vcenter') out[id] = { y: round1(area.y + (area.h - b.h) / 2) };
++        else if (mode === 'bottom') out[id] = { y: round1(area.y + area.h - b.h) };
++    });
++    return out;
++}
++
++/** Spreads three or more boxes so the gaps between them are equal; the two outer boxes stay. */
++export function distributeBoxes(boxes, axis) {
++    const entries = Object.entries(boxes);
++    if (entries.length < 3) return {};
++    const pos = axis === 'x' ? 'x' : 'y';
++    const size = axis === 'x' ? 'w' : 'h';
++    entries.sort((a, b) => a[1][pos] - b[1][pos]);
++    const first = entries[0][1];
++    const last = entries.at(-1)[1];
++    const span = last[pos] + last[size] - first[pos];
++    const used = entries.reduce((total, [, b]) => total + b[size], 0);
++    const gap = (span - used) / (entries.length - 1);
++    const out = {};
++    let cursor = first[pos] + first[size] + gap;
++    entries.slice(1, -1).forEach(([id, b]) => {
++        out[id] = { [pos]: round1(cursor) };
++        cursor += b[size] + gap;
++    });
++    return out;
++}
++
++/** Sets one side of a box and, when the ratio is locked, the other side to match. */
++export function resizeKeepingRatio(box, key, value, locked) {
++    const next = { ...box, [key]: value };
++    if (locked && box.w > 0 && box.h > 0) {
++        if (key === 'w') next.h = round1(value * box.h / box.w);
++        if (key === 'h') next.w = round1(value * box.w / box.h);
++    }
++    return next;
++}
+diff --git a/public/assets/js/builder/arrange.js b/public/assets/js/builder/arrange.js
+index 1f6adfd..4e7c60a 100644
+--- a/public/assets/js/builder/arrange.js
++++ b/public/assets/js/builder/arrange.js
+@@ -16,6 +16,8 @@
+ import { $$ } from '../lib/dom.js';
+ import { toast } from '../lib/ui.js';
+ import { change } from './store.js';
++import { alignBoxes, boundsOf, distributeBoxes } from './align.js';
++import * as Tbl from './table-ops.js';
+ 
+ export const PAGE_W = 794;
+ const MIN_SIZE = 8;
+@@ -33,6 +35,10 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+ 
+ /* ---------- Reading the page ---------- */
+ 
++export const isLocked = (page, id) => Boolean(page?.locked?.includes(id));
++const multiIds = () => (api?.multi ? [...api.multi()] : []);
++const LOCK_MESSAGE = 'That item is locked. Unlock it first to move or resize it.';
++
+ const pageElement = (pageId) => api.preview.querySelector(`.report-page[data-lt-page="${CSS.escape(pageId)}"]`);
+ const zoomOf = (element) => (element.getBoundingClientRect().width / PAGE_W) || 1;
+ const elementIn = (pageEl, id) => pageEl?.querySelector(`[data-el="${CSS.escape(id)}"]`) ?? null;
+@@ -78,9 +84,24 @@ function tableToolbar() {
+     const button = (op, label, title) => `<button type="button" data-lt-float="${op}" title="${title}" aria-label="${title}">${label}</button>`;
+     return `<div class="tbl-float">`
+         + button('row+', '＋ Row', 'Add a row below the selected cell') + button('row-', '− Row', 'Delete the selected cell’s row')
++        + button('row-up', '▲ Row', 'Move the selected cell’s row up') + button('row-down', '▼ Row', 'Move the selected cell’s row down')
+         + button('col+', '＋ Col', 'Add a column after the selected cell') + button('col-', '− Col', 'Delete the selected cell’s column') + '</div>';
+ }
+ 
++/** Thin handles on the borders between table columns: drag one to change the column widths. */
++function columnGrips(page, id, box) {
++    const item = page?.extras?.find((entry) => entry.id === id);
++    if (!item || item.kind !== 'table' || isLocked(page, id)) return '';
++    const cols = Tbl.columnCount(item);
++    if (cols < 2) return '';
++    const shares = item.colW?.length === cols ? item.colW : Array(cols).fill(1 / cols);
++    let used = 0;
++    return shares.slice(0, -1).map((share, index) => {
++        used += share;
++        return `<span class="tbl-grip" data-grip="${index}" style="left:${used * 100}%" title="Drag to change the column width"></span>`;
++    }).join('');
++}
++
+ export function drawFrame(guides = [], override = null) {
+     if (!api) return;
+     $$('.arr-layer', api.preview).forEach((node) => node.remove());
+@@ -91,12 +112,17 @@ export function drawFrame(guides = [], override = null) {
+     if (!element) return;
+     const zoom = zoomOf(pageEl);
+     const b = override ?? boxOf(element);
++    const others = multiIds().map((otherId) => elementIn(pageEl, otherId)).filter(Boolean).map((el) => boxOf(el));
++    const grips = element.classList.contains('lt-table') ? columnGrips(api.pageById(api.current()), id, b) : '';
+     const layer = document.createElement('div');
+     layer.className = 'arr-layer';
+     layer.style.cssText = `width:${PAGE_W}px;height:${pageEl.offsetHeight}px;transform:scale(${zoom});--arr-px:${1 / zoom}px`;
+-    layer.innerHTML = `<div class="arr-frame" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">`
+-        + HANDLES.map((dir) => `<span class="arr-handle arr-${dir}" data-dir="${dir}" style="cursor:${CURSORS[dir]}"></span>`).join('')
+-        + (element.classList.contains('lt-table') ? tableToolbar() : '')
++    layer.innerHTML = others.map((o) => `<div class="arr-frame arr-multi" style="left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px"></div>`).join('')
++        + `<div class="arr-frame${isLocked(api.pageById(api.current()), id) ? ' is-locked' : ''}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">`
++        + (isLocked(api.pageById(api.current()), id) ? '<span class="arr-lock" title="Locked">🔒</span>'
++            : multiIds().length ? '' : HANDLES.map((dir) => `<span class="arr-handle arr-${dir}" data-dir="${dir}" style="cursor:${CURSORS[dir]}"></span>`).join(''))
++        + (element.classList.contains('lt-table') && !multiIds().length ? tableToolbar() : '')
++        + grips
+         + '</div>'
+         + guides.map((guide) => (guide.axis === 'x'
+             ? `<div class="arr-guide" style="left:${guide.at}px;top:0;width:var(--arr-px);height:100%"></div>`
+@@ -117,16 +143,29 @@ function onPointerDown(event) {
+ 
+     const id = target.dataset.el;
+     const pageId = pageEl.dataset.ltPage;
+-    if (!handle && (api.selected() !== id || api.current() !== pageId)) api.select(pageId, id);
++    if (!handle && (event.shiftKey || event.ctrlKey || event.metaKey) && api.current() === pageId && api.selected() && api.selected() !== id) {
++        event.preventDefault();   // Shift or Ctrl + click adds the item to the selection
++        api.toggleMulti(id);
++        return;
++    }
++    const inGroup = multiIds().length > 0 && (id === api.selected() || multiIds().includes(id)) && api.current() === pageId;
++    if (!handle && !inGroup && (api.selected() !== id || api.current() !== pageId)) api.select(pageId, id);
+     const page = api.pageById(pageId);
+     if (!page) return;
+     event.preventDefault();   // no text selection, no native picture drag
++    if (isLocked(page, id) && !inGroup) return;   // locked: selectable, but it stays where it is
++    if (handle && multiIds().length) return;
+ 
+     drag = {
+         mode: handle ? 'resize' : 'move', dir: handle?.dataset.dir ?? '', id, pageId, pageEl, target, page,
+         startX: event.clientX, startY: event.clientY, zoom: zoomOf(pageEl),
+         box0: boxOf(target), box: boxOf(target), moved: false, before: snapshotOf(page),
+         keepRatio: target.classList.contains('lt-img'), targets: snapTargets(pageEl, target),
++        group: inGroup
++            ? [api.selected(), ...multiIds()].filter((gid) => gid !== id && !isLocked(page, gid))
++                .map((gid) => ({ id: gid, target: elementIn(pageEl, gid) })).filter((entry) => entry.target)
++                .map((entry) => ({ ...entry, box0: boxOf(entry.target) }))
++            : [],
+     };
+     document.addEventListener('pointermove', onPointerMove);
+     document.addEventListener('pointerup', onPointerUp);
+@@ -207,6 +246,7 @@ function onPointerMove(event) {
+     const { box, guides } = computeBox(event);
+     drag.box = box;
+     applyBox(drag.target, box, drag.mode === 'resize');
++    drag.group.forEach((member) => applyBox(member.target, { x: member.box0.x + box.x - drag.box0.x, y: member.box0.y + box.y - drag.box0.y }, false));
+     drawFrame(guides, box);
+ }
+ 
+@@ -223,6 +263,14 @@ function onPointerUp() {
+     const finished = finishDrag();
+     if (!finished?.moved) return;
+     const box = { x: round1(finished.box.x), y: round1(finished.box.y), w: round1(finished.box.w), h: round1(finished.box.h) };
++    if (finished.group.length) {
++        const dx = box.x - finished.box0.x;
++        const dy = box.y - finished.box0.y;
++        const boxes = { [finished.id]: box };
++        finished.group.forEach((member) => { boxes[member.id] = { ...member.box0, x: round1(member.box0.x + dx), y: round1(member.box0.y + dy) }; });
++        writeBoxes(finished.page, boxes, finished.before);
++        return;
++    }
+     writeBox(finished.page, finished.id, box, finished.before);
+ }
+ 
+@@ -233,7 +281,7 @@ function onPointerCancel() {
+ 
+ /* ---------- Writing changes ---------- */
+ 
+-const snapshotOf = (page) => JSON.stringify({ geo: page.geo ?? {}, extras: page.extras ?? [], hidden: page.hidden ?? [], styles: page.styles ?? {} });
++const snapshotOf = (page) => JSON.stringify({ geo: page.geo ?? {}, extras: page.extras ?? [], hidden: page.hidden ?? [], styles: page.styles ?? {}, locked: page.locked ?? [] });
+ 
+ /** Remembers the page as it is now, so the next change can be undone. */
+ export const recordUndo = (page) => pushUndo(page);
+@@ -255,12 +303,68 @@ function writeBox(page, id, box, before, { structural = true } = {}) {
+     change({ structural });
+ }
+ 
++/** Saves several boxes as one undo step. */
++function writeBoxes(page, boxes, before = snapshotOf(page)) {
++    pushUndo(page, before);
++    const extraIds = new Set((page.extras ?? []).map((item) => item.id));
++    page.extras = (page.extras ?? []).map((item) => (boxes[item.id] ? { ...item, ...boxes[item.id] } : item));
++    const geo = { ...(page.geo ?? {}) };
++    Object.entries(boxes).forEach(([id, box]) => { if (!extraIds.has(id)) geo[id] = box; });
++    page.geo = geo;
++    change({ structural: true });
++}
++
++/** Where each of these items is now (items that are locked are left out). */
++function boxesOf(page, ids) {
++    const out = {};
++    ids.forEach((id) => {
++        if (isLocked(page, id)) return;
++        const box = effectiveBox(page, id);
++        if (box) out[id] = box;
++    });
++    return out;
++}
++
++/** Aligns the items to the page (one item) or to each other (several). */
++export function alignItems(page, ids, mode) {
++    const boxes = boxesOf(page, ids);
++    if (!Object.keys(boxes).length) { toast(LOCK_MESSAGE, { error: true }); return; }
++    const pageH = pageElement(page.id)?.offsetHeight ?? 1123;
++    const area = Object.keys(boxes).length > 1 && ids.length > 1 ? boundsOf(boxes) : { x: 0, y: 0, w: PAGE_W, h: pageH };
++    const moves = alignBoxes(boxes, mode, area);
++    writeBoxes(page, Object.fromEntries(Object.entries(moves).map(([id, patch]) => [id, { ...boxes[id], ...patch }])));
++}
++
++export function distributeItems(page, ids, axis) {
++    const boxes = boxesOf(page, ids);
++    const moves = distributeBoxes(boxes, axis);
++    if (!Object.keys(moves).length) { toast('Pick at least three items that are not locked.', { error: true }); return; }
++    writeBoxes(page, Object.fromEntries(Object.entries(moves).map(([id, patch]) => [id, { ...boxes[id], ...patch }])));
++}
++
++/** Makes the item as wide as the page (with a side margin). */
++export function fullWidth(page, id, margin = 60) {
++    const box = effectiveBox(page, id);
++    if (!box || isLocked(page, id)) return;
++    writeBoxes(page, { [id]: { ...box, x: margin, w: PAGE_W - margin * 2 } });
++}
++
++export function toggleLock(page, ids) {
++    const all = ids.every((id) => isLocked(page, id));
++    pushUndo(page);
++    const set = new Set(page.locked ?? []);
++    ids.forEach((id) => { if (all) set.delete(id); else set.add(id); });
++    page.locked = [...set];
++    change({ structural: true });
++}
++
+ let group = { pageId: null, until: 0 };
+ 
+ /** Sets an element's box from the keyboard or numbers typed in the panel; a burst of changes is one undo step. */
+ export function setBox(page, id, patch) {
+     const current = effectiveBox(page, id);
+     if (!current) return;
++    if (isLocked(page, id)) { toast(LOCK_MESSAGE, { error: true }); return; }
+     const next = { ...current, ...patch };
+     next.w = Math.max(MIN_SIZE, next.w);
+     next.h = Math.max(MIN_SIZE, next.h);
+@@ -342,13 +446,27 @@ export function reorderExtra(page, id, where) {
+     if (index < 0) return;
+     pushUndo(page);
+     const [item] = list.splice(index, 1);
+-    if (where === 'front') list.push(item); else list.unshift(item);
++    if (where === 'front') list.push(item);
++    else if (where === 'forward') list.splice(Math.min(list.length, index + 1), 0, item);
++    else if (where === 'backward') list.splice(Math.max(0, index - 1), 0, item);
++    else list.unshift(item);
+     page.extras = list;
+     change({ structural: true });
+ }
+ 
++/** Removes several items as one undo step. */
++export function removeItems(page, ids) {
++    pushUndo(page);
++    const extraIds = new Set(ids.filter((id) => page.extras?.some((item) => item.id === id)));
++    page.extras = (page.extras ?? []).filter((item) => !extraIds.has(item.id));
++    page.hidden = [...new Set([...(page.hidden ?? []), ...ids.filter((id) => !extraIds.has(id))])];
++    change({ structural: true });
++    api.select(page.id, null);
++}
++
+ /** Removes an added item, or hides a template element (the template is never changed). */
+ export function removeElement(page, id) {
++    if (isLocked(page, id)) { toast(LOCK_MESSAGE, { error: true }); return; }
+     pushUndo(page);
+     if (page.extras?.some((item) => item.id === id)) {
+         page.extras = page.extras.filter((item) => item.id !== id);
+@@ -366,6 +484,7 @@ function restore(page, snap) {
+     page.extras = state.extras;
+     page.hidden = state.hidden;
+     page.styles = state.styles ?? {};
++    page.locked = state.locked ?? [];
+     change({ structural: true });
+ }
+ 
+@@ -407,7 +526,9 @@ function onKeyDown(event) {
+     if (key === 'escape') { api.select(page.id, null); return; }
+     if (key === 'delete' || key === 'backspace') {
+         event.preventDefault();
+-        removeElement(page, id);
++        const ids = [id, ...multiIds()].filter((one) => !isLocked(page, one));
++        if (!ids.length) { toast(LOCK_MESSAGE, { error: true }); return; }
++        removeItems(page, ids);
+         return;
+     }
+     if (mod && key === 'd') {
+@@ -420,11 +541,60 @@ function onKeyDown(event) {
+     const move = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] }[key];
+     if (!move) return;
+     event.preventDefault();
+-    const box = effectiveBox(page, id);
+-    if (!box) return;
+-    setBox(page, id, { x: round1(box.x + move[0]), y: round1(box.y + move[1]) });
+-    const element = elementIn(pageElement(page.id), id);
+-    if (element) { element.style.left = `${box.x + move[0]}px`; element.style.top = `${box.y + move[1]}px`; drawFrame(); }
++    const ids = [id, ...multiIds()];
++    const boxes = boxesOf(page, ids);
++    if (!Object.keys(boxes).length) { toast(LOCK_MESSAGE, { error: true }); return; }
++    const now = Date.now();
++    const moved = Object.fromEntries(Object.entries(boxes).map(([one, box]) => [one, { ...box, x: round1(box.x + move[0]), y: round1(box.y + move[1]) }]));
++    if (!(group.pageId === page.id && now < group.until)) pushUndo(page);   // a burst of key presses is one undo step
++    group = { pageId: page.id, until: now + 700 };
++    page.extras = (page.extras ?? []).map((item) => (moved[item.id] ? { ...item, ...moved[item.id] } : item));
++    page.geo = { ...(page.geo ?? {}), ...Object.fromEntries(Object.entries(moved).filter(([one]) => !page.extras.some((item) => item.id === one))) };
++    change();
++    Object.entries(moved).forEach(([one, box]) => {
++        const element = elementIn(pageElement(page.id), one);
++        if (element) { element.style.left = `${box.x}px`; element.style.top = `${box.y}px`; }
++    });
++    drawFrame();
++}
++
++/* ---------- Dragging a column border ---------- */
++
++let gripDrag = null;
++
++function onGripDown(event) {
++    const grip = event.target.closest?.('.tbl-grip');
++    if (!grip || !api.isActive() || event.button !== 0) return;
++    const page = api.pageById(api.current());
++    const item = page?.extras?.find((entry) => entry.id === api.selected());
++    const pageEl = pageElement(api.current());
++    if (!item || !pageEl) return;
++    event.preventDefault();
++    event.stopImmediatePropagation();
++    gripDrag = { page, id: item.id, at: Number(grip.dataset.grip), startX: event.clientX, zoom: zoomOf(pageEl), table: item, colW0: item.colW ? [...item.colW] : null, width: item.w, moved: false };
++    gripDrag.before = snapshotOf(page);
++    document.addEventListener('pointermove', onGripMove);
++    document.addEventListener('pointerup', onGripUp);
++    document.addEventListener('pointercancel', onGripUp);
++}
++
++function onGripMove(event) {
++    if (!gripDrag) return;
++    const delta = (event.clientX - gripDrag.startX) / gripDrag.zoom / gripDrag.width;
++    const base = { ...gripDrag.table, colW: gripDrag.colW0 };
++    const patch = Tbl.dragBorder(base, gripDrag.at, delta);
++    if (!patch) return;
++    gripDrag.moved = true;
++    gripDrag.page.extras = gripDrag.page.extras.map((item) => (item.id === gripDrag.id ? { ...item, ...patch } : item));
++    change({ structural: true });
++}
++
++function onGripUp() {
++    document.removeEventListener('pointermove', onGripMove);
++    document.removeEventListener('pointerup', onGripUp);
++    document.removeEventListener('pointercancel', onGripUp);
++    if (gripDrag?.moved) pushUndo(gripDrag.page, gripDrag.before);
++    gripDrag = null;
+ }
+ 
+ /* ---------- Wiring ---------- */
+@@ -437,6 +607,7 @@ function onKeyDown(event) {
+  */
+ export function initArrange(options) {
+     api = options;
++    api.preview.addEventListener('pointerdown', onGripDown);
+     api.preview.addEventListener('pointerdown', onPointerDown);
+     api.preview.addEventListener('dragstart', (event) => { if (api.isActive()) event.preventDefault(); });
+     document.addEventListener('keydown', onKeyDown);
+diff --git a/public/assets/js/builder/checks.js b/public/assets/js/builder/checks.js
+new file mode 100644
+index 0000000..abeb8d7
+--- /dev/null
++++ b/public/assets/js/builder/checks.js
+@@ -0,0 +1,24 @@
++/**
++ * Things worth a look before the PDF is made. Each message is plain language.
++ * Nothing here blocks the export: the person can always generate anyway.
++ */
++const PLACEHOLDER = 'Type your text';
++
++export function reportChecks(data, { pageHeight = 1123, status = 'draft' } = {}) {
++    const notes = [];
++    const pages = data?.layout?.pages ?? [];
++    pages.forEach((page, index) => {
++        const where = `Page ${index + 1}`;
++        const extras = page.extras ?? [];
++        const sample = extras.filter((item) => item.kind === 'text' && (item.text ?? '').trim() === PLACEHOLDER).length;
++        if (sample) notes.push(`${where}: ${sample === 1 ? 'a text box still says' : `${sample} text boxes still say`} "${PLACEHOLDER}".`);
++        const outside = extras.filter((item) => item.x + item.w < 20 || item.x > 774 || item.y + item.h < 20 || item.y > pageHeight - 20).length;
++        if (outside) notes.push(`${where}: ${outside === 1 ? 'an added item is' : `${outside} added items are`} outside the page, so ${outside === 1 ? 'it' : 'they'} will not print.`);
++        extras.filter((item) => item.kind === 'table' && !item.cont).forEach((table) => {
++            const body = table.header === false ? table.rows : table.rows.slice(1);
++            if (!body.some((row) => row.some((cell) => String(cell).trim() !== ''))) notes.push(`${where}: a table has no data yet, only its header.`);
++        });
++    });
++    if (status !== 'final') notes.push('The status is still Draft. Set it to Final when the report is done.');
++    return notes;
++}
+diff --git a/public/assets/js/builder/history.js b/public/assets/js/builder/history.js
+new file mode 100644
+index 0000000..96749e9
+--- /dev/null
++++ b/public/assets/js/builder/history.js
+@@ -0,0 +1,54 @@
++/**
++ * Earlier versions of a report, kept in this browser (not on the server).
++ * A copy is stored after a save, at most one every few minutes, and the last 10 are kept.
++ * Restoring puts an earlier copy back as the report (the current one is kept as a version first).
++ */
++import { store } from './store.js';
++
++const MAX_VERSIONS = 10;
++const GAP_MS = 5 * 60 * 1000;
++
++const keyOf = () => `crbh:${store.config.userId}:${store.uid}`;
++
++export function listVersions() {
++    try {
++        const list = JSON.parse(localStorage.getItem(keyOf()) ?? '[]');
++        return Array.isArray(list) ? list : [];
++    } catch {
++        return [];
++    }
++}
++
++function write(list) {
++    let items = list;
++    for (;;) {
++        try {
++            localStorage.setItem(keyOf(), JSON.stringify(items));
++            return true;
++        } catch {
++            if (items.length <= 1) return false;   // storage is full: drop the oldest and try again
++            items = items.slice(0, -1);
++        }
++    }
++}
++
++/** Keeps a copy of the report as it is now. `force` skips the time gap (used before a restore). */
++export function recordVersion(label = 'Saved', { force = false } = {}) {
++    if (!store.data) return;
++    const list = listVersions();
++    const json = JSON.stringify(store.data);
++    if (list[0] && list[0].json === json) return;
++    if (!force && list[0] && Date.now() - list[0].at < GAP_MS) return;
++    list.unshift({ at: Date.now(), label, status: store.status, json });
++    write(list.slice(0, MAX_VERSIONS));
++}
++
++export function versionAt(index) {
++    const entry = listVersions()[index];
++    if (!entry) return null;
++    try {
++        return { data: JSON.parse(entry.json), status: entry.status ?? 'draft', at: entry.at };
++    } catch {
++        return null;
++    }
++}
+diff --git a/public/assets/js/builder/layout-editor.js b/public/assets/js/builder/layout-editor.js
+index ee14935..ee92997 100644
+--- a/public/assets/js/builder/layout-editor.js
++++ b/public/assets/js/builder/layout-editor.js
+@@ -18,13 +18,17 @@ import {
+ import {
+     initArrange, drawFrame, effectiveBox, setBox, resetBox, hasMoved, addExtra, updateExtra, duplicateExtra,
+     reorderExtra, removeElement, undo, redo, canUndo, canRedo, recordUndo, newExtraId,
++    alignItems, distributeItems, fullWidth, toggleLock, isLocked, removeItems,
+ } from './arrange.js';
++import { resizeKeepingRatio } from './align.js';
+ import * as Tbl from './table-ops.js';
+ 
+ let host = null;             // { nav, editor, preview, renderPreview, renderPreviewSoon }
+ let current = null;          // id of the open report page
+ let selected = null;         // element id on that page
+ let uploading = 0;
++const multi = new Set();    // more items picked with Shift + click (the first one is `selected`)
++let ratioLock = null;        // 'keep proportions' for the size fields; null = on for pictures, off for the rest
+ 
+ const layout = () => prepareLayout(store.design.layout);
+ const pages = () => store.data?.layout?.pages ?? [];
+@@ -122,19 +126,55 @@ function extrasList(page) {
+             : item.kind === 'table' ? `${item.rows.length} rows × ${Tbl.columnCount(item)} columns${item.cont ? ' (continued)' : ''}`
+             : item.kind === 'rect' ? 'Rectangle' : 'Circle';
+         const kind = item.kind === 'text' ? 'Added text' : item.kind === 'table' ? 'Table' : 'Shape';
+-        return `<li><button type="button" class="lt-item" data-lt-select="${esc(item.id)}"><span class="lt-item-kind">${kind}</span><span>${esc(label)}</span></button></li>`;
++        return `<li><button type="button" class="lt-item" data-lt-select="${esc(item.id)}"><span class="lt-item-kind">${kind}${isLocked(page, item.id) ? ' 🔒' : ''}</span><span>${esc(label)}</span></button></li>`;
+     }).join('');
+     return `<p class="design-subhead">Added to this page</p><ul class="lt-items">${items}</ul>`;
+ }
+ 
+-/** X, Y, width, height in page pixels (a page is 794 px wide), for exact placement. */
++const ALIGN_BUTTONS = [['left', '⇤', 'Left'], ['hcenter', '↔', 'Centre'], ['right', '⇥', 'Right'], ['top', '⤒', 'Top'], ['vcenter', '↕', 'Middle'], ['bottom', '⤓', 'Bottom']];
++const alignButtons = (what) => `<div class="arr-align" role="group" aria-label="Align ${what}">${ALIGN_BUTTONS.map(([mode, icon, name]) =>
++    `<button type="button" class="btn btn-secondary btn-sm" data-lt-align="${mode}" title="Align ${name.toLowerCase()}" aria-label="Align ${name.toLowerCase()}"><span aria-hidden="true">${icon}</span> ${name}</button>`).join('')}</div>`;
++
++const keepsRatio = (page, id) => ratioLock ?? Boolean(templateOf(page)?.images.some((image) => image.id === id));
++
++/** X, Y, width, height in page pixels (a page is 794 px wide), align, lock: exact placement. */
+ function boxFields(page, id) {
+     const box = effectiveBox(page, id);
+     if (!box) return '';
+-    const field = (name, label) => `<label class="arr-num">${label}<input type="number" step="1" data-lt-box="${name}" value="${Math.round(box[name])}"></label>`;
++    const locked = isLocked(page, id);
++    const field = (name, label) => `<label class="arr-num">${label}<input type="number" step="1" data-lt-box="${name}" value="${Math.round(box[name])}"${locked ? ' disabled' : ''}></label>`;
+     return `<div class="arr-box"><p class="design-subhead">Position and size</p>
+         <div class="arr-box-grid">${field('x', 'X')}${field('y', 'Y')}${field('w', 'Width')}${field('h', 'Height')}</div>
+-        ${hasMoved(page, id) ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-reset-box="${esc(id)}">Back to the template position</button>` : ''}</div>`;
++        <label class="arr-none"><input type="checkbox" data-lt-ratio${keepsRatio(page, id) ? ' checked' : ''}${locked ? ' disabled' : ''}> Keep the proportions when I change the width or height</label>
++        <p class="design-subhead">Align on the page</p>
++        ${alignButtons('on the page')}
++        <div class="lt-panel-actions">
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-fullwidth${locked ? ' disabled' : ''}>Full page width</button>
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-lock aria-pressed="${locked}">${locked ? '🔓 Unlock' : '🔒 Lock in place'}</button>
++            ${hasMoved(page, id) ? `<button type="button" class="btn btn-ghost btn-sm" data-lt-reset-box="${esc(id)}"${locked ? ' disabled' : ''}>Back to the template position</button>` : ''}
++        </div></div>`;
++}
++
++/** Shown when several items are picked with Shift + click. */
++function multiPanel(page) {
++    const ids = [selected, ...multi];
++    const locked = ids.filter((id) => isLocked(page, id)).length;
++    return `<div class="stack">
++        <div class="lt-selected-head"><button type="button" class="btn btn-ghost btn-sm" data-lt-multi-clear>← Select just one</button><h3>${ids.length} items selected</h3></div>
++        <p class="hint">Drag any of them to move them together, or use the arrow keys. Shift + click on the page adds or removes an item.${locked ? ` ${locked} locked item${locked === 1 ? ' stays' : 's stay'} where ${locked === 1 ? 'it is' : 'they are'}.` : ''}</p>
++        <p class="design-subhead">Align to each other</p>
++        ${alignButtons('the selected items')}
++        <p class="design-subhead">Spread out evenly</p>
++        <div class="arr-row">
++            <button type="button" class="btn btn-secondary btn-sm" data-lt-distribute="x"${ids.length < 3 ? ' disabled' : ''}>↔ Left to right</button>
++            <button type="button" class="btn btn-secondary btn-sm" data-lt-distribute="y"${ids.length < 3 ? ' disabled' : ''}>↕ Top to bottom</button>
++        </div>
++        ${ids.length < 3 ? '<p class="hint">Pick three or more items to spread them out.</p>' : ''}
++        <div class="lt-panel-actions">
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-lock>🔒 Lock / unlock</button>
++            <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-multi-delete>Delete these</button>
++        </div>
++    </div>`;
+ }
+ 
+ function extraPanel(page, item) {
+@@ -164,6 +204,8 @@ function extraPanel(page, item) {
+         ${boxFields(page, item.id)}
+         <div class="lt-panel-actions">
+             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-duplicate="${esc(item.id)}">Duplicate</button>
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="forward">Forward one</button>
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="backward">Back one</button>
+             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="front">Bring to front</button>
+             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="back">Send to back</button>
+             <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-extra-delete="${esc(item.id)}">Delete</button>
+@@ -192,6 +234,8 @@ function tablePanel(page, item) {
+         <th scope="row"><div class="tbl-row-tools">
+             <button type="button" class="icon-btn" data-lt-tbl="row+" data-at="${r}" title="Add a row above" aria-label="Add a row above row ${r + 1}">＋▴</button>
+             <button type="button" class="icon-btn" data-lt-tbl="row+" data-at="${r + 1}" title="Add a row below" aria-label="Add a row below row ${r + 1}">＋▾</button>
++            <button type="button" class="icon-btn" data-lt-tbl="row-up" data-at="${r}" title="Move this row up"${r <= (item.header !== false ? 1 : 0) ? ' disabled' : ''} aria-label="Move row ${r + 1} up">▲</button>
++            <button type="button" class="icon-btn" data-lt-tbl="row-down" data-at="${r}" title="Move this row down"${r < (item.header !== false ? 1 : 0) || r >= item.rows.length - 1 ? ' disabled' : ''} aria-label="Move row ${r + 1} down">▼</button>
+             <button type="button" class="icon-btn danger" data-lt-tbl="row-" data-at="${r}" title="Delete this row"${item.rows.length === 1 ? ' disabled' : ''} aria-label="Delete row ${r + 1}">✕</button>
+         </div></th>
+         ${Array.from({ length: cols }, (_, c) => `<td><input type="text" data-lt-cell="${r},${c}" value="${esc(row[c] ?? '')}" maxlength="500" aria-label="Row ${r + 1}, column ${c + 1}"></td>`).join('')}
+@@ -202,6 +246,11 @@ function tablePanel(page, item) {
+             <button type="button" class="btn btn-secondary btn-sm" data-lt-tbl="row+" data-at="${item.rows.length}">+ Row</button>
+             <button type="button" class="btn btn-secondary btn-sm" data-lt-tbl="col+" data-at="${cols}">+ Column</button>
+         </div>
++        <details class="tbl-import"><summary>Paste from Excel or Google Sheets</summary>
++            <p class="hint">Copy the cells in your spreadsheet, click in the box, press Ctrl+V, then press the button. This replaces the cells of this table. (You can also click a cell on the page and press Ctrl+V to paste from that cell on.)</p>
++            <textarea rows="4" data-lt-import placeholder="Paste your cells here" aria-label="Cells copied from a spreadsheet"></textarea>
++            <button type="button" class="btn btn-secondary btn-sm" data-lt-import-go>Fill the table</button>
++        </details>
+         <div class="tbl-edit-wrap"><table class="tbl-edit"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
+         <label class="arr-none"><input type="checkbox" data-lt-tbl-opt="header"${item.header !== false ? ' checked' : ''}> First row is a header</label>
+         <label class="arr-none"><input type="checkbox" data-lt-tbl-opt="flow"${item.flow !== false ? ' checked' : ''}> Continue on a new page when it gets too long</label>
+@@ -225,6 +274,8 @@ function tablePanel(page, item) {
+         ${boxFields(page, item.id)}
+         <div class="lt-panel-actions">
+             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-duplicate="${esc(item.id)}">Duplicate</button>
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="forward">Forward one</button>
++            <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="backward">Back one</button>
+             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="front">Bring to front</button>
+             <button type="button" class="btn btn-ghost btn-sm" data-lt-extra-order="back">Send to back</button>
+             <button type="button" class="btn btn-danger-ghost btn-sm" data-lt-extra-delete="${esc(item.id)}">Delete</button>
+@@ -235,12 +286,26 @@ function tablePanel(page, item) {
+ /** Applies add/delete row or column from a panel button. */
+ function tableOperation(page, item, op, at) {
+     const patch = op === 'row+' ? Tbl.addRow(item, at) : op === 'row-' ? Tbl.deleteRow(item, at)
+-        : op === 'col+' ? Tbl.addColumn(item, at) : op === 'col-' ? Tbl.deleteColumn(item, at) : null;
++        : op === 'col+' ? Tbl.addColumn(item, at) : op === 'col-' ? Tbl.deleteColumn(item, at)
++        : op === 'row-up' ? Tbl.moveRow(item, at, -1) : op === 'row-down' ? Tbl.moveRow(item, at, 1) : null;
+     if (!patch) {
++        if (op.startsWith('row-') && op.length > 4) { toast('The header row stays first, and a row cannot move past the ends.', { error: true }); return; }
+         toast(op === 'row+' ? `A table can have up to ${Tbl.MAX_ROWS} rows.` : op === 'col+' ? `A table can have up to ${Tbl.MAX_COLS} columns.` : 'A table needs at least one row and one column.', { error: true });
+         return;
+     }
+     updateExtra(page, item.id, patch, { undoable: true });
++    if (op === 'row-up' && activeCell?.id === item.id) activeCell.r = Math.max(0, activeCell.r - 1);
++    if (op === 'row-down' && activeCell?.id === item.id) activeCell.r += 1;
++}
++
++/** Puts cells copied from a spreadsheet into a table, starting at row r, column c. */
++function pasteCells(page, item, text, r = 0, c = 0) {
++    const result = Tbl.pasteGrid(item, Tbl.parseGrid(text), r, c);
++    if (!result) return false;
++    updateExtra(page, item.id, result.patch, { undoable: true });
++    scheduleFlow();
++    toast(result.cut ? `Pasted. Some cells did not fit (a table holds up to ${Tbl.MAX_ROWS} rows and ${Tbl.MAX_COLS} columns).` : 'Cells pasted.', { error: result.cut });
++    return true;
+ }
+ 
+ /* ---------- Text style (template texts) ---------- */
+@@ -348,7 +413,9 @@ export function renderLayoutEditor() {
+     const index = pages().indexOf(page);
+     const template = templateOf(page);
+     let body = '';
+-    if (selected) {
++    if (selected && multi.size) {
++        body = multiPanel(page);
++    } else if (selected) {
+         const text = template.texts.find((item) => item.id === selected);
+         const image = template.images.find((item) => item.id === selected);
+         const link = template.links.find((item) => item.id === selected);
+@@ -623,6 +690,7 @@ function scrollToPage(id) {
+ function open(id, { element = null, scroll = true } = {}) {
+     current = id;
+     selected = element;
++    multi.clear();
+     renderLayoutNav();
+     renderLayoutEditor();
+     highlightSelection();
+@@ -724,6 +792,12 @@ export function initLayoutEditor(parts) {
+         current: () => current,
+         pageById,
+         select: (pageId, elementId) => open(pageId, { element: elementId, scroll: false }),
++        multi: () => multi,
++        toggleMulti: (id) => {
++            if (multi.has(id)) multi.delete(id); else multi.add(id);
++            renderLayoutEditor();
++            highlightSelection();
++        },
+     });
+ 
+     host.nav.addEventListener('click', (event) => {
+@@ -739,6 +813,7 @@ export function initLayoutEditor(parts) {
+         const pageElement = event.target.closest('.report-page[data-lt-page]');
+         if (!pageElement) return;
+         const element = event.target.closest('[data-el]');
++        if (element && (event.shiftKey || event.ctrlKey || event.metaKey) && selected && current === pageElement.dataset.ltPage) return;   // adds to the selection (see arrange.js)
+         open(pageElement.dataset.ltPage, { element: element?.dataset.el ?? null, scroll: false });
+         if (element?.matches('.lt-text')) $('[data-lt-text], [data-lt-extra-text]', host.editor)?.focus();
+     });
+@@ -770,7 +845,7 @@ export function initLayoutEditor(parts) {
+         if (!item || item.kind !== 'table') return;
+         const cell = activeCell?.id === item.id ? activeCell : { r: item.rows.length - 1, c: Tbl.columnCount(item) - 1 };
+         const op = button.dataset.ltFloat;
+-        const at = op === 'row+' ? cell.r + 1 : op === 'col+' ? cell.c + 1 : op === 'row-' ? cell.r : cell.c;
++        const at = op === 'row+' ? cell.r + 1 : op === 'col+' ? cell.c + 1 : op.startsWith('row') ? cell.r : cell.c;
+         tableOperation(page, item, op, Math.min(at, op.endsWith('+') ? 99 : at));
+     });
+ 
+@@ -799,6 +874,33 @@ export function initLayoutEditor(parts) {
+         }
+         if (target.closest('[data-lt-undo]')) { undo(); return; }
+         if (target.closest('[data-lt-redo]')) { redo(); return; }
++        const ids = selected ? [selected, ...multi] : [];
++        const alignMode = target.closest('[data-lt-align]')?.dataset.ltAlign;
++        if (alignMode && page && ids.length) { alignItems(page, ids, alignMode); return; }
++        const spread = target.closest('[data-lt-distribute]')?.dataset.ltDistribute;
++        if (spread && page) { distributeItems(page, ids, spread); return; }
++        if (target.closest('[data-lt-fullwidth]') && page && selected) { fullWidth(page, selected); return; }
++        if (target.closest('[data-lt-lock]') && page && ids.length) { toggleLock(page, ids); return; }
++        if (target.closest('[data-lt-multi-clear]')) { multi.clear(); refreshLayoutUi(); return; }
++        if (target.closest('[data-lt-multi-delete]') && page) {
++            const removable = ids.filter((id) => !isLocked(page, id));
++            if (!removable.length) { toast('Those items are locked. Unlock them first.', { error: true }); return; }
++            removeItems(page, removable);
++            return;
++        }
++        if (target.closest('[data-lt-import-go]') && page && selected) {
++            const item = page.extras?.find((entry) => entry.id === selected);
++            const box = $('[data-lt-import]', host.editor);
++            if (item?.kind === 'table' && box) {
++                const blank = { ...item, rows: [['']], colW: [1] };
++                const result = Tbl.pasteGrid(blank, Tbl.parseGrid(box.value), 0, 0);
++                if (!result) { toast('Paste some cells from your spreadsheet first.', { error: true }); return; }
++                updateExtra(page, item.id, { rows: result.patch.rows, colW: result.patch.colW ?? [1] }, { undoable: true });
++                scheduleFlow();
++                toast(result.cut ? 'Pasted. Some cells did not fit.' : 'Table filled.', { error: result.cut });
++            }
++            return;
++        }
+         const resetBoxButton = target.closest('[data-lt-reset-box]');
+         if (resetBoxButton && page) { resetBox(page, resetBoxButton.dataset.ltResetBox); return; }
+         if (target.closest('[data-lt-blank]') && page) {
+@@ -918,7 +1020,9 @@ export function initLayoutEditor(parts) {
+         const box = event.target.closest?.('[data-lt-box]');
+         if (box && selected) {
+             const value = Number(box.value);
+-            if (Number.isFinite(value)) setBox(page, selected, { [box.dataset.ltBox]: value });
++            const key = box.dataset.ltBox;
++            if ((key === 'w' || key === 'h') && keepsRatio(page, selected)) return;   // applied when the field is left (see 'change')
++            if (Number.isFinite(value)) setBox(page, selected, { [key]: value });
+             return;
+         }
+         if (event.target.matches('[data-lt-extra-text]')) {
+@@ -980,6 +1084,19 @@ export function initLayoutEditor(parts) {
+     host.editor.addEventListener('change', (event) => {
+         if (!isLayoutMode()) return;
+         const page = pageById(current);
++        if (event.target.matches?.('[data-lt-ratio]')) { ratioLock = event.target.checked; return; }
++        const sized = event.target.closest?.('[data-lt-box]');
++        if (sized && page && selected && ['w', 'h'].includes(sized.dataset.ltBox) && keepsRatio(page, selected)) {
++            const value = Number(sized.value);
++            const box = effectiveBox(page, selected);
++            if (box && Number.isFinite(value) && value > 0) {
++                const next = resizeKeepingRatio(box, sized.dataset.ltBox, value, true);
++                setBox(page, selected, { w: next.w, h: next.h });
++                const now = effectiveBox(page, selected);
++                $$('[data-lt-box]', host.editor).forEach((input) => { input.value = Math.round(now[input.dataset.ltBox]); });
++            }
++            return;
++        }
+         const share = event.target.closest?.('[data-lt-colshare]');
+         if (share && page && selected) {
+             const item = page.extras?.find((entry) => entry.id === selected);
+@@ -1011,6 +1128,28 @@ export function initLayoutEditor(parts) {
+         }
+     });
+ 
++    // Paste cells copied from Excel or Google Sheets into the selected table.
++    document.addEventListener('paste', (event) => {
++        if (!isLayoutMode() || !selected) return;
++        const page = pageById(current);
++        const item = page?.extras?.find((entry) => entry.id === selected);
++        if (item?.kind !== 'table') return;
++        const text = event.clipboardData?.getData('text/plain') ?? '';
++        if (!/[\t\n]/.test(text.trim())) return;   // one value: the normal paste is fine
++        const target = event.target;
++        const panelCell = target.closest?.('[data-lt-cell]');
++        const inEditor = target.closest?.('.cell-editor');
++        if (!panelCell && !inEditor && target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
++        let r = 0;
++        let c = 0;
++        if (panelCell) [r, c] = panelCell.dataset.ltCell.split(',').map(Number);
++        else if (cellEdit) ({ r, c } = cellEdit);
++        else if (activeCell?.id === item.id) ({ r, c } = activeCell);
++        event.preventDefault();
++        if (cellEdit) closeCellEditor();
++        pasteCells(page, item, text, r, c);
++    });
++
+     // Paste a picture into the selected picture box.
+     document.addEventListener('paste', (event) => {
+         if (!isLayoutMode() || !selected || !event.clipboardData?.files?.length) return;
+@@ -1030,6 +1169,8 @@ export function refreshLayoutUi() {
+     if (!pageById(current)) current = pages()[0]?.id ?? null;
+     const page = pageById(current);
+     const template = page ? templateOf(page) : null;
++    if (!selected) multi.clear();
++    [...multi].forEach((id) => { if (!(template && ([...template.texts, ...template.images, ...template.links, ...(page?.extras ?? [])].some((item) => item.id === id)))) multi.delete(id); });
+     if (selected && !(template && ([...template.texts, ...template.images, ...template.links, ...(page.extras ?? [])].some((item) => item.id === selected)))) selected = null;
+     renderLayoutNav();
+     renderLayoutEditor();
+diff --git a/public/assets/js/builder/main.js b/public/assets/js/builder/main.js
+index 62ffc6c..ed293d7 100644
+--- a/public/assets/js/builder/main.js
++++ b/public/assets/js/builder/main.js
+@@ -11,6 +11,8 @@ import { initLayoutEditor, isLayoutMode, refreshLayoutUi, renderLayoutNav, highl
+ import { freshReportLayout, prepareLayout, fitTexts, measureRoom } from './layout-render.js';
+ import { wireShareButtons } from '../lib/share.js';
+ import { initViewSwitch } from './mobile.js';
++import { reportChecks } from './checks.js';
++import { recordVersion, listVersions, versionAt } from './history.js';
+ import { initToleArrange, isArranging, drawBlockFrame, refreshArrangeTools } from './tole-arrange.js';
+ 
+ const config = JSON.parse($('#builderConfig').textContent);
+@@ -140,6 +142,44 @@ $('#conflictModal').addEventListener('click', async (event) => {
+     }
+ });
+ 
++/* ---------- Earlier versions (kept in this browser) ---------- */
++
++function renderHistory() {
++    const list = listVersions();
++    $('[data-history-list]').innerHTML = list.length
++        ? list.map((entry, index) => `<li class="history-item"><span>${esc(new Date(entry.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}<small class="muted"> · ${esc(entry.label)}</small></span>
++            <button type="button" class="btn btn-secondary btn-sm" data-history-restore="${index}">Restore</button></li>`).join('')
++        : '<li class="muted">No earlier versions yet. A copy is kept every few minutes while you work.</li>';
++}
++
++$('#btnHistory')?.addEventListener('click', () => {
++    recordVersion('Before opening history');
++    renderHistory();
++    openModal('historyModal');
++});
++
++$('#historyModal')?.addEventListener('click', async (event) => {
++    if (event.target.closest('[data-history-close]')) { closeModal('historyModal'); return; }
++    const button = event.target.closest('[data-history-restore]');
++    if (!button) return;
++    const version = versionAt(Number(button.dataset.historyRestore));
++    if (!version) { toast('That version could not be read.', { error: true }); return; }
++    closeModal('historyModal');
++    const go = await confirmDialog({
++        title: 'Go back to this version?',
++        message: `The report goes back to how it was on ${new Date(version.at).toLocaleString()}. The report as it is now is kept in this list, so you can come back to it.`,
++        confirmLabel: 'Restore this version',
++    });
++    if (!go) return;
++    recordVersion('Before restoring', { force: true });
++    store.data = version.data;
++    store.status = version.status;
++    change({ structural: true });
++    const ok = await save();
++    toast(ok ? 'Earlier version restored.' : 'Restored on this screen, but it could not be saved yet.', { error: !ok });
++    if (ok) window.location.reload();
++});
++
+ /* ---------- Export ---------- */
+ 
+ async function handleExport() {
+@@ -147,10 +187,13 @@ async function handleExport() {
+     if (isDirty()) await save();
+ 
+     const empty = emptySections(store.data, store);
+-    if (empty.length) {
++    const notes = [];
++    if (empty.length) notes.push(`These parts have no images yet and will print as blank space: ${empty.join(', ')}.`);
++    if (isLayoutMode()) notes.push(...reportChecks(store.data, { status: store.status }));
++    if (notes.length) {
+         const go = await confirmDialog({
+-            title: 'Some parts are still empty',
+-            message: `These parts have no images yet and will print as blank space: ${empty.join(', ')}. Generate the PDF anyway?`,
++            title: 'Before you generate the PDF',
++            message: `${notes.map((note) => `• ${note}`).join('\n')}\n\nGenerate the PDF anyway?`,
+             confirmLabel: 'Generate anyway',
+         });
+         if (!go) return;
+@@ -278,6 +321,8 @@ function wire() {
+             renderNavSoon();
+         } else if (kind === 'conflict') {
+             showConflict();
++        } else if (kind === 'save' && !store.saving && !store.error && !store.conflict && store.savedSeq > 0) {
++            recordVersion('Saved');
+         }
+         renderSaveState();
+     });
+diff --git a/public/assets/js/builder/table-ops.js b/public/assets/js/builder/table-ops.js
+index c16dad8..7626614 100644
+--- a/public/assets/js/builder/table-ops.js
++++ b/public/assets/js/builder/table-ops.js
+@@ -110,3 +110,84 @@ export function withHeader(source, rows) {
+ 
+ /** Index of the first body row in a table's rows (1 when it has a header row, else 0). */
+ export const headerOffset = (table) => (table.header !== false ? 1 : 0);
++
++/* ---------- Moving rows, and pasting from a spreadsheet ---------- */
++
++/** Swaps row `at` with the row above (dir -1) or below (dir +1). A header row stays first. */
++export function moveRow(table, at, dir) {
++    const to = at + dir;
++    const min = headerOffset(table);
++    if (at < min || to < min || to >= table.rows.length) return null;
++    const rows = table.rows.map((row) => [...row]);
++    [rows[at], rows[to]] = [rows[to], rows[at]];
++    return { rows };
++}
++
++/**
++ * Reads text copied from Excel, Google Sheets or a CSV file into a grid of cells.
++ * Tabs split cells (that is what spreadsheets put on the clipboard); if there are no
++ * tabs, commas are used. "Quoted cells" may hold line breaks and doubled quotes.
++ */
++export function parseGrid(text) {
++    const source = String(text ?? '').replace(/\r\n?/g, '\n');
++    if (!source.trim()) return [];
++    const sep = source.includes('\t') ? '\t' : ',';
++    const rows = [];
++    let row = [];
++    let cell = '';
++    let quoted = false;
++    for (let i = 0; i < source.length; i += 1) {
++        const ch = source[i];
++        if (quoted) {
++            if (ch === '"' && source[i + 1] === '"') { cell += '"'; i += 1; }
++            else if (ch === '"') quoted = false;
++            else cell += ch;
++        } else if (ch === '"' && cell === '') quoted = true;
++        else if (ch === sep) { row.push(cell); cell = ''; }
++        else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
++        else cell += ch;
++    }
++    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
++    while (rows.length && rows.at(-1).every((value) => value === '')) rows.pop();
++    return rows.map((r) => r.map((value) => value.slice(0, 500)));
++}
++
++/**
++ * Puts a grid into the table starting at row r, column c. Rows and columns are added when
++ * the grid is bigger, up to the limits. Returns { patch, cut } where cut is true when
++ * some pasted cells did not fit, or null when there is nothing to paste.
++ */
++export function pasteGrid(table, grid, r = 0, c = 0) {
++    if (!grid.length) return null;
++    const rows = table.rows.map((row) => [...row]);
++    const cols = columnCount(table);
++    const wantedCols = Math.min(MAX_COLS, Math.max(cols, c + Math.max(...grid.map((row) => row.length))));
++    const wantedRows = Math.min(MAX_ROWS, Math.max(rows.length, r + grid.length));
++    while (rows.length < wantedRows) rows.push(blankRow(wantedCols));
++    rows.forEach((row) => { while (row.length < wantedCols) row.push(''); });
++    let cut = r + grid.length > MAX_ROWS;
++    grid.forEach((line, i) => line.forEach((value, j) => {
++        if (r + i < wantedRows && c + j < wantedCols) rows[r + i][c + j] = value;
++        else cut = true;
++    }));
++    const patch = { rows };
++    if (wantedCols !== cols) {
++        let widths = (table.colW?.length === cols ? [...table.colW] : equalShares(cols)).map((v) => v * cols / wantedCols);
++        while (widths.length < wantedCols) widths.push(1 / wantedCols);
++        widths = normalizeShares(widths);
++        patch.colW = widths;
++    }
++    return { patch, cut };
++}
++
++/** Moves the border after column `at` by `delta` (a share of the table width); only its two neighbours change. */
++export function dragBorder(table, at, delta) {
++    const cols = columnCount(table);
++    if (at < 0 || at >= cols - 1) return null;
++    const widths = table.colW?.length === cols ? [...table.colW] : equalShares(cols);
++    const pair = widths[at] + widths[at + 1];
++    const left = Math.min(pair - MIN_SHARE, Math.max(MIN_SHARE, widths[at] + delta));
++    widths[at] = left;
++    widths[at + 1] = pair - left;
++    return { colW: normalizeShares(widths) };
++}
+diff --git a/public/assets/js/lib/ui.js b/public/assets/js/lib/ui.js
+index 1d072fd..3d05dbc 100644
+--- a/public/assets/js/lib/ui.js
++++ b/public/assets/js/lib/ui.js
+@@ -43,7 +43,7 @@ export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger
+         dialog.innerHTML = `
+             <div class="stack">
+                 <h2>${esc(title)}</h2>
+-                <p>${esc(message)}</p>
++                <p style="white-space: pre-line">${esc(message)}</p>
+                 <div class="modal-actions">
+                     <button type="button" class="btn btn-ghost" data-answer="no">Cancel</button>
+                     <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-answer="yes">${esc(confirmLabel)}</button>
+diff --git a/public/builder.php b/public/builder.php
+index 7d0a6d5..d903860 100644
+--- a/public/builder.php
++++ b/public/builder.php
+@@ -40,6 +40,7 @@ page_top($label, 'reports', 'builder-page');
+             </select>
+         </label>
+         <button type="button" class="btn btn-ghost" id="btnShare" data-share-type="report" data-share-id="<?= e($report['report_uid']) ?>" data-share-title="<?= e($label) ?>">Share</button>
++        <button type="button" class="btn btn-ghost" id="btnHistory" title="Go back to an earlier version of this report">History</button>
+         <button type="button" class="btn btn-secondary" id="btnSave">Save</button>
+         <button type="button" class="btn btn-primary" id="btnExport">Generate PDF</button>
+     </div>
+@@ -96,6 +97,15 @@ page_top($label, 'reports', 'builder-page');
+     </div>
+ </dialog>
+ 
++<dialog class="modal" id="historyModal" aria-labelledby="historyTitle">
++    <div class="stack">
++        <h2 id="historyTitle">Earlier versions</h2>
++        <p class="muted small">These copies are kept in this browser only, on this computer. They are not shared with other people or devices.</p>
++        <ul class="history-list" data-history-list></ul>
++        <div class="modal-actions"><button type="button" class="btn btn-ghost" data-history-close>Close</button></div>
++    </div>
++</dialog>
++
+ <dialog class="modal" id="restoreModal" aria-labelledby="restoreTitle">
+     <div class="stack">
+         <h2 id="restoreTitle">Unsaved changes found</h2>
+-- 
+2.43.0
+
