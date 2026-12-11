@@ -440,11 +440,19 @@ function normalize_report_layout(mixed $in, array $allowedImageIds, ?int $pageCo
                 $hidden[] = $value;
             }
         }
+        // Items the person locked so they cannot be moved or deleted by accident (template elements or added items).
+        $locked = [];
+        foreach (array_slice(is_array($page['locked'] ?? null) ? $page['locked'] : [], 0, 200) as $value) {
+            if (is_string($value) && preg_match('/^([til]\d{1,6}|x[a-z0-9]{1,12})$/', $value)) {
+                $locked[] = $value;
+            }
+        }
         // JSON objects, even when empty, so the browser always gets {} rather than [].
         $pages[] = [
             'id' => $id, 'src' => $src,
             'texts' => (object) $texts, 'images' => (object) $images, 'links' => (object) $links,
             'hidden' => array_values(array_unique($hidden)),
+            'locked' => array_values(array_unique($locked)),
             'geo' => (object) normalize_report_geo($page['geo'] ?? null),
             'styles' => (object) normalize_report_styles($page['styles'] ?? null),
             'extras' => normalize_report_extras($page['extras'] ?? null),

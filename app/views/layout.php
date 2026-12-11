@@ -56,7 +56,8 @@ function page_top(string $title, string $active = '', string $bodyClass = ''): v
         <span class="brand-text">Completion Report Builder</span>
     </a>
     <?php if ($user): ?>
-    <nav class="mainnav" aria-label="Main">
+    <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mainNav">☰ Menu</button>
+    <nav class="mainnav" id="mainNav" aria-label="Main">
         <?php foreach ($nav as $key => [$label, $href, $adminOnly]): ?>
             <?php if ($adminOnly && $user['role'] !== 'admin') { continue; } ?>
             <a href="<?= e($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"<?= $active === $key ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
@@ -85,6 +86,7 @@ function page_bottom(array $modules = []): void
 {
     ?>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="<?= e(asset('js/lib/nav.js')) ?>"></script>
 <?php foreach ($modules as $module): ?>
 <script type="module" src="<?= e(asset($module)) ?>"></script>
 <?php endforeach; ?>

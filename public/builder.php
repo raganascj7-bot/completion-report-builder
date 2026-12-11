@@ -40,12 +40,18 @@ page_top($label, 'reports', 'builder-page');
             </select>
         </label>
         <button type="button" class="btn btn-ghost" id="btnShare" data-share-type="report" data-share-id="<?= e($report['report_uid']) ?>" data-share-title="<?= e($label) ?>">Share</button>
+        <button type="button" class="btn btn-ghost" id="btnHistory" title="Go back to an earlier version of this report">History</button>
         <button type="button" class="btn btn-secondary" id="btnSave">Save</button>
         <button type="button" class="btn btn-primary" id="btnExport">Generate PDF</button>
     </div>
 </div>
 
-<div class="app-shell" id="main">
+<div class="view-switch" id="viewSwitch" role="tablist" aria-label="Show">
+    <button type="button" role="tab" data-view="edit" aria-selected="true">Edit</button>
+    <button type="button" role="tab" data-view="preview" aria-selected="false">Preview</button>
+</div>
+
+<div class="app-shell" id="main" data-view="edit">
     <nav class="sidenav" aria-label="Report sections">
         <p class="sidenav-hint">Sections</p>
         <ol class="section-list" id="sectionList"></ol>
@@ -88,6 +94,15 @@ page_top($label, 'reports', 'builder-page');
             <button type="button" class="btn btn-ghost" data-conflict="reload">Load their version</button>
             <button type="button" class="btn btn-primary" data-conflict="overwrite">Keep mine and overwrite</button>
         </div>
+    </div>
+</dialog>
+
+<dialog class="modal" id="historyModal" aria-labelledby="historyTitle">
+    <div class="stack">
+        <h2 id="historyTitle">Earlier versions</h2>
+        <p class="muted small">These copies are kept in this browser only, on this computer. They are not shared with other people or devices.</p>
+        <ul class="history-list" data-history-list></ul>
+        <div class="modal-actions"><button type="button" class="btn btn-ghost" data-history-close>Close</button></div>
     </div>
 </dialog>
 

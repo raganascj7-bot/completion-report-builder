@@ -51,3 +51,23 @@ No database migration is needed for this part. Everything is stored inside the r
 - **Wider default table:** new tables fill the page between the margins (674 px).
 - **Page list:** "+ Blank page" under the page list adds a page after the one you have open.
 - No database migration needed for this update.
+
+## Update: placement tools, spreadsheet paste, history
+
+**Placement (exact-copy pages)**
+- **Select several:** Shift + click (or Ctrl + click) more items on the page. Drag any of them to move the group, or use the arrow keys. The panel then offers **Align** (to each other), **Spread out evenly** (3 or more items) and Delete.
+- **One item:** the Position and size box now has **Align on the page** (left, centre, right, top, middle, bottom), **Full page width**, and **Keep the proportions** (on by default for pictures; applied when you leave the width/height field).
+- **Lock in place:** a locked item cannot be dragged, resized, nudged or deleted (and its X/Y/W/H fields are disabled) until it is unlocked. Stored per page in `page.locked`; the server keeps it (`normalize_report_layout`). No database migration needed.
+- **Layers:** added items can go Forward one, Back one, to the front or to the back. (Template elements keep the template's order.)
+- Touch: items and handles do not scroll the page while you drag; handles are larger on touch screens.
+
+**Tables**
+- **Paste from Excel / Google Sheets:** open "Paste from Excel or Google Sheets" in the table panel, paste, press **Fill the table**. Or click a cell on the page and press Ctrl+V to paste from that cell on. Tabs, commas and "quoted, cells" are understood. Limits: 80 rows, 10 columns; the person is told when cells did not fit.
+- **Move a row:** ▲ ▼ in the table panel and in the floating toolbar. The header row stays first.
+- **Column borders:** drag the thin handles between columns on the page (undo works).
+
+**Before the PDF:** Generate PDF now shows a checklist (empty picture slots, "Type your text" left in a text box, items outside the page, a table with only a header, status still Draft). It never blocks: "Generate anyway" is always there.
+
+**History:** the **History** button lists up to 10 earlier copies of the report (one every 5 minutes while saving, plus one before each restore). They are kept **in this browser only**, not on the server.
+
+New files: `align.js` (align/distribute/ratio maths), `checks.js`, `history.js`. Unit tests for the maths live in table-ops/align helpers, which are plain functions.
